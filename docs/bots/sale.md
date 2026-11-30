@@ -20,7 +20,13 @@ the SJIT orders come from the 30-day order report the 9:30 AM `myntra-reports` r
   any of its date columns, minus one day; Myntra's data copy is renewed only after 7 AM, so the 7:00 AM
   report is usually old): a stale portal report gets a new job at 3:30 PM, and the newest data wins
   per order line. On 5 Nov 2026 a stale report gave 4 Nov 5 SJIT lines instead of 64. A day no report covers stays blank, shows `-` on Telegram, is left out of the totals and is named in the notes; never a 0.
-* RETURN is typed by hand and never touched.
+* RETURN (owner, 30 Nov 2026): from the team's "Daily OTP 2026" sheet (`MYNTRA_OTP_SHEET_ID`, `sale/returns.py`):
+  the COUNT of that day's STATUS = RETURN rows (PICKUP rows never count), summed per block by the PORTAL's first
+  word (Myntra -> MYNTRA, Flipkart -> FLIPKART, Ajio -> AJIO B2C, Meesho -> MEESHO, Nykaa -> NYKAA, Amazon ->
+  AZ/FX/FBA). Written into **blank** RETURN cells only: a number already in the cell (typed by hand) is kept, and
+  one that differs from the sheet is named in the notes (the sheet sometimes holds a courier twice). A block-day
+  with a RETURN row whose COUNT is blank stays blank and is named (a later run fills it); no RETURN row = blank,
+  never a 0; an unknown portal word is named. The sheet failing to open never stops the report.
 * `/sale today` (Telegram only): MYNTRA so far today from the **Myntra Seller API** (owner, 23 Nov 2026: the API is
   the main source, OMSGuru the backup): the open lines created today per account (MAIN, DBCC, FMCC, EXIM; token read
   live from OMSGuru, `portals/myntra_api.py`) plus OMSGuru's cancelled units (the API holds no cancelled order;

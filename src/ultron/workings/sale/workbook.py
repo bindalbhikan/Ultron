@@ -2,8 +2,8 @@
 
 Row 2 holds the block names (AZ/FX/FBA, MEESHO, AJIO B2C, FLIPKART, FBF, MYNTRA,
 SJIT, NYKAA, SNAPDEAL, Total), row 3 the metrics (GROSS, RETURN, Cancel, NET),
-column A the dates and a TOTAL row closes the month. RETURN is entered by hand
-and never written. Layout detection and formula repair are ported from the
+column A the dates and a TOTAL row closes the month. RETURN is filled from the
+Daily OTP sheet into blank cells only (returns.py). Layout detection and formula repair are ported from the
 original main.py.
 """
 from __future__ import annotations

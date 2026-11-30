@@ -123,12 +123,17 @@ def sheet_rows(rows, now: datetime, existing: list[list[str]], notes: list[str] 
     return out, replace
 
 
-def write_sheet(rows, now: datetime, notes: list[str] | None = None) -> tuple[int, bool]:
-    """Today's codes into the OTP sheet: (rows added or changed, whether the sheet had a code of today before)."""
+def otp_sheet():
+    """The team's "Daily OTP 2026" sheet (MYNTRA_OTP_SHEET_ID); the daily sale report reads its RETURN rows too."""
     import gspread
     from ..core.gauth import credentials
-    ws = gspread.authorize(credentials(["https://www.googleapis.com/auth/spreadsheets"])).open_by_key(
+    return gspread.authorize(credentials(["https://www.googleapis.com/auth/spreadsheets"])).open_by_key(
         required("MYNTRA_OTP_SHEET_ID")).sheet1
+
+
+def write_sheet(rows, now: datetime, notes: list[str] | None = None) -> tuple[int, bool]:
+    """Today's codes into the OTP sheet: (rows added or changed, whether the sheet had a code of today before)."""
+    ws = otp_sheet()
     existing = ws.get_all_values()
     had_today = any(r and str(r[0]).strip() == f"{now:%d-%m-%Y}" for r in existing)
     new, replace = sheet_rows(rows, now, existing, notes)

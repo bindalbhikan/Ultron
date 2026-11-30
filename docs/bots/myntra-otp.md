@@ -10,6 +10,7 @@
   (`MYNTRA_OTP_SHEET_ID`): DATE, PORTAL (with `_EK` / `_FL` suffix, e.g. `Myntra_Main_TLPL_EK`, `Myntra_Exim_EK`),
   COUNT (filled in by hand), OTP, STATUS (PICKUP / RETURN), Name (`MYNTRA_OTP_NAME`, `Bhikan`).
   A code the sheet already has for that date, portal and status is not added again. Codes are never written to the log.
+  The daily sale report (`sale`) reads the sheet's RETURN rows (COUNT) into SALE REPORT.xlsx's RETURN column.
 * A courier with no trip today has no code ("-"): normal, not an error.
 * `--retry` (11:40 AM): a courier often has no trip yet at 11 AM, so the codes are read again;
   Telegram hears only when there is a code the sheet did not have (or no code of today at all).

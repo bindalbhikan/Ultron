@@ -6,8 +6,9 @@ What is written for each report day:
   SJIT: GROSS and Cancel from the Myntra Seller_Orders_Report, fetched from the partner portal
         with a saved login session and/or dropped by hand into the SJIT Drive folder;
         when no report covers the day, its cells stay blank and the report names the day (never a 0)
-RETURN is entered by hand and never touched. A source that fails is skipped and
-reported on Telegram; the rest of the report is still written.
+  RETURN: the RETURN rows of the team's Daily OTP sheet (MYNTRA_OTP_SHEET_ID), summed per day and block,
+        written into blank RETURN cells only: a number already there (typed by hand) is kept (returns.py)
+A source that fails is skipped and reported on Telegram; the rest of the report is still written.
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from ..core.config import ROOT, csv_list, env, num, output_dir
 from ..core.drive import DriveFile
 from ..core.files import replace_atomically
 from .oms_sales import OMS_BLOCKS, blocks_of, gross_by_day, report_blocks
+from .returns import fill_returns
 from .workbook import SaleWorkbook
 from ..core import clients
 
@@ -454,6 +456,13 @@ def run(args) -> int:
         print(session_alert(alerts)) if args.no_telegram else telegram.send(session_alert(alerts))
     if missing:
         notes.append("SJIT report not ready for " + ", ".join(f"{d:%d %b}" for d in missing) + " (left blank, not in the totals)")
+
+    # RETURN: optional, from the team's Daily OTP sheet into blank RETURN cells only
+    try:
+        notes += fill_returns(book, days)
+    except Exception as exc:
+        log.warning("RETURN not filled: %s", exc)
+        notes.append(f"RETURN not filled from the Daily OTP sheet ({type(exc).__name__} {str(exc)[:80]})")
 
     for ws in {book.month_sheet(d.year, d.month) for d in days}:
         book.repair_formulas(ws)

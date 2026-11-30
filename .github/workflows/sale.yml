@@ -57,6 +57,7 @@ jobs:
       TELEGRAM_CHAT_ID: ${{ inputs.chat_id || secrets.TELEGRAM_CHAT_ID }}
       FBF_LOCATIONS: ${{ vars.FBF_LOCATIONS }}
       SALE_REPORT_DAYS: ${{ vars.SALE_REPORT_DAYS }}
+      MYNTRA_OTP_SHEET_ID: ${{ vars.MYNTRA_OTP_SHEET_ID }}
       SJIT_FETCH_DAYS: ${{ vars.SJIT_FETCH_DAYS }}
       SJIT_WAIT_MINUTES: ${{ vars.SJIT_WAIT_MINUTES }}
       MYNTRA_SESSION_WARN_DAYS: ${{ vars.MYNTRA_SESSION_WARN_DAYS }}

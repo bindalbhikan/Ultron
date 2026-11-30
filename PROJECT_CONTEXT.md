@@ -1,6 +1,9 @@
 # Project context
 
-Updated: 27 Nov 2026.
+Updated: 30 Nov 2026.
+
+- Daily sale RETURN (30 Nov): filled from the Daily OTP sheet's RETURN rows (COUNT per day and block) into blank
+  RETURN cells only (sale/returns.py); hand-typed numbers kept, differences named. Verify on the 1 Dec 3:30 PM run.
 
 - Daily sale discovers new marketplace columns from the OMSGuru channel catalog and includes them in workbook totals, Telegram and dashboard summaries.
 - Run watcher uses Cloudflare Workers AI and checks log severity. Daily sale summary workflows launched from the app use the control event to deliver the result to the requesting user.
