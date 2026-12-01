@@ -59,3 +59,29 @@ def test_run_saves_and_publishes_orders_with_date_slas(tmp_path, monkeypatch, sc
     assert [(r[0].date(), r[1], r[2], r[3]) for r in rows] == [
         (day, "TLPL", r["awb"], "NO VMS") for r in expected
     ]
+
+
+@pytest.mark.parametrize("erp_only, sheet", [(False, "NOV-26"), (True, "ERP VS VMS NOV-26")])
+def test_snapshot_pictures_the_vms_or_the_erp_vs_vms_sheet(tmp_path, monkeypatch, erp_only, sheet):
+    import ultron.workings.core.snapshot as snapshot
+    path = tmp_path / "vms.xlsx"
+    write_sheets(path, {"NOV-26": (["x"], [["y"]]), "ERP VS VMS NOV-26": (["x"], [["y"]])})
+    monkeypatch.setattr(P, "open_book", lambda args: (None, path))
+    monkeypatch.setattr(P, "output_dir", lambda bot: tmp_path)
+    png = Mock(return_value=tmp_path / "s.png")
+    monkeypatch.setattr(snapshot, "sheet_png", png)
+    send = Mock()
+    monkeypatch.setattr(P.telegram, "send_file", send)
+
+    assert P.run_snapshot(SimpleNamespace(snapshot="2026-11", erp_only=erp_only, no_telegram=False)) == 0
+
+    assert png.call_args.args[1] == sheet
+    assert sheet in send.call_args_list[0].args[1]
+
+
+def test_snapshot_of_a_missing_erp_vs_vms_sheet_is_named(tmp_path, monkeypatch):
+    path = tmp_path / "vms.xlsx"
+    write_sheets(path, {"NOV-26": (["x"], [["y"]])})
+    monkeypatch.setattr(P, "open_book", lambda args: (None, path))
+    with pytest.raises(RuntimeError, match="No ERP VS VMS sheet for 11-2026"):
+        P.run_snapshot(SimpleNamespace(snapshot="2026-11", erp_only=True, no_telegram=True))

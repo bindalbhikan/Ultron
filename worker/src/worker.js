@@ -38,7 +38,13 @@ const COMMANDS = {
          examples: ["/vms", "/vms 2026-10-01 2026-10-07", "/vms erp"],
          inputs: (args) => (args.length === 1 && args[0].toLowerCase() === "erp" ? { erp_only: "1" } : dateRange(args)) },
   vmspic: { workflow: "vms.yml", icon: "🖼", name: "VMS sheet photo", portal: "myntra", chat: true, picture: true, minutes: 4,
-            examples: ["/vmspic", "/vmspic 2026-09"], inputs: monthArg },
+            examples: ["/vmspic", "/vmspic last", "/vmspic 2026-09", "/vmspic erp", "/vmspic erp last"],
+            inputs: (args) => {
+              // "erp": the ERP VS VMS sheet of that month instead of the VMS month sheet
+              const erp = args.length > 0 && args[0].toLowerCase() === "erp";
+              const r = monthArg(erp ? args.slice(1) : args);
+              return typeof r === "string" || !erp ? r : { ...r, erp_only: "1" };
+            } },
   myntraspf: { workflow: "myntra-spf.yml", icon: "🧾", name: "Myntra SPF", portal: "myntra", chat: true, minutes: 30,
                examples: ["/myntraspf"], inputs: none("/myntraspf") },
   myntraotp: { workflow: "myntra-otp.yml", icon: "🔐", name: "Myntra courier OTP", portal: "myntra", minutes: 1,
@@ -91,7 +97,7 @@ const COMMANDS = {
           examples: ["/sale", "/sale today", "/sale 2026-10-01 2026-10-07"],
           inputs: (args) => (args.length === 1 && args[0].toLowerCase() === "today" ? { today: "1" } : dateRange(args)) },
   salepic: { workflow: "sale.yml", icon: "🖼", name: "Sale sheet photo", portal: "all", chat: true, picture: true, minutes: 4,
-             examples: ["/salepic", "/salepic 2026-09"], inputs: monthArg },
+             examples: ["/salepic", "/salepic last", "/salepic 2026-09"], inputs: monthArg },
   morning: { workflow: "morning.yml", icon: "🌅", name: "Morning report", portal: "all", chat: true, minutes: 2,
              examples: ["/morning", "/morning 2026-10-23"], inputs: oneDate("day", "/morning or /morning YYYY-MM-DD") },
   sla: { workflow: "sla.yml", icon: "⏰", name: "SLA warning", portal: "all", minutes: 2,
@@ -186,8 +192,13 @@ const PORTALS = [["myntra", "🛍 Myntra"], ["ajio", "🟠 AJIO"], ["flipkart", 
 
 function monthArg(args) {
   if (args.length === 0) return { snapshot: "current" };
+  if (args.length === 1 && args[0].toLowerCase() === "last") {
+    const ist = new Date(Date.now() + 330 * 60000);   // last month in IST
+    const prev = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() - 1, 1));
+    return { snapshot: prev.toISOString().slice(0, 7) };
+  }
   if (args.length === 1 && /^\d{4}-\d{2}$/.test(args[0])) return { snapshot: args[0] };
-  return "Month must be YYYY-MM, e.g. 2026-09";
+  return "Month must be YYYY-MM (e.g. 2026-09) or last";
 }
 
 // Every automatic run, in IST. The worker is the only scheduler: GitHub's own `schedule:` started
@@ -317,6 +328,7 @@ const SCREENS = {
     rows: [
       [["🎨 Check now", "r:grouping"], ["📱 Check via phone", "r:grouping phone"]],
       [["🔄 Grouping status", "r:grouping status"], ["⚠️ Submit pending groups", "c:grouping submit"]],
+      [["⚠️ Submit again (rejected too)", "c:grouping submit again"], ["📱 Submit via phone", "c:grouping submit phone"]],
       back("myntra"),
     ],
   },
@@ -324,8 +336,10 @@ const SCREENS = {
     title: "📹 <b>Myntra VMS</b>\n<i>Packing video check</i>\n\nWhich SLA dates?",
     rows: [
       [["Today", "r:vms"], ["Last 7 days", "r:vms @week"]],
-      [["This month", "r:vms @month"], ["🖼 Sheet photo", "r:vmspic"]],
-      [["🏭 ERP vs VMS", "r:vms erp"]],
+      [["This month", "r:vms @month"]],
+      [["🖼 Photo · this month", "r:vmspic"], ["🖼 Photo · last month", "r:vmspic last"]],
+      [["🏭 ERP vs VMS", "r:vms erp"], ["🖼 ERP vs VMS photo", "r:vmspic erp"]],
+      [["🖼 ERP vs VMS photo · last month", "r:vmspic erp last"]],
       back("myntra"),
     ],
   },
@@ -357,10 +371,18 @@ const SCREENS = {
     title: "🛒 <b>Flipkart</b>\n<i>incl. FBF</i>\n\nWhat do you need?",
     rows: [
       [["📈 Orders yesterday", "a:fk_orders"], ["⏰ Due today", "a:fk_due"]],
-      [["📦 Flipkart TAT", "r:fktat"], ["💸 Final TP update", "r:fkprice"]],
+      [["📦 Flipkart TAT", "r:fktat"], ["💸 Final TP update", "m:fkprice"]],
       [["🧮 Calculator (TP ↔ SP)", "r:fkcalc"], ["📄 Listing file", "r:fklisting"]],
       [["📈 Sale report", "m:sale"], ["↩️ Return analysis", "m:returns"]],
       back(),
+    ],
+  },
+  fkprice: {
+    title: "💸 <b>Flipkart Final TP update</b>\n<i>prices toward the owner's Final TP sheet</i>\n\n" +
+      "Runs by itself at 8 AM.\n🧪 Dry run = plan only, nothing changed\n⚠️ LIVE = changes prices on Flipkart",
+    rows: [
+      [["🧪 Dry run", "r:fkprice dry"], ["⚠️ LIVE", "c:fkprice"]],
+      back("flipkart"),
     ],
   },
   all: {
@@ -380,7 +402,7 @@ const SCREENS = {
     rows: [
       [["Yesterday", "r:sale"], ["Today", "r:sale today"]],
       [["Last 7 days", "r:sale @week"], ["This month", "r:sale @month"]],
-      [["🖼 Sheet photo", "r:salepic"]],
+      [["🖼 Photo · this month", "r:salepic"], ["🖼 Photo · last month", "r:salepic last"]],
       back("all"),
     ],
   },
@@ -433,6 +455,8 @@ const CONFIRM = {
   ajiospf: { text: "⚠️ <b>AJIO SPF · LIVE</b>\n\nRaises tickets and posts replies on AJIO.\nStart it?", back: "spf" },
   invpush: { text: "⚠️ <b>Inventory push · now</b>\n\nPushes inventory to every channel on OMSGuru.\nStart it?", back: "inv" },
   grouping: { text: "⚠️ <b>Myntra colour grouping · submit</b>\n\nChecks, then uploads every account's pending groups on the partner portal.\nStart it?", back: "grouping" },
+  "grouping submit again": { text: "⚠️ <b>Myntra colour grouping · submit again</b>\n\nChecks, then uploads the pending groups and again the rejected / failed ones on the partner portal.\nStart it?", back: "grouping" },
+  fkprice: { text: "⚠️ <b>Flipkart Final TP update · LIVE</b>\n\nChanges prices on Flipkart toward the Final TP sheet.\nStart it?", back: "fkprice" },
   invretry: { text: "⚠️ <b>OMSGuru failed listings · push again</b>\n\nPushes every failed listing's inventory again, in each warehouse.\nStart it?", back: "invfailed" },
   portalreports: { text: "🗂 <b>Portal reports · last month</b>\n\nFetches every portal's order, return and payment reports again and replaces last month's files in PORTAL REPORTS; the Business report follows.\nOther month: /portalreports YYYY-MM\nStart it?", back: "reports" },
   myntrahistory: { text: "🗄 <b>Myntra order + return history</b>\n\nA long back-fill (hours). This button takes the workflow's default months; months already saved are skipped.\nOther months: /myntrahistory YYYY-MM YYYY-MM\nStart it?", back: "myntra" },
@@ -628,7 +652,7 @@ async function handleTap(env, cb) {
   if (data.startsWith("c:")) {
     await answer();
     const line = data.slice(2);
-    const c = CONFIRM[line.split(" ")[0]] || { text: `Start <code>/${esc(line)}</code>?`, back: "main" };
+    const c = CONFIRM[line] || CONFIRM[line.split(" ")[0]] || { text: `Start <code>/${esc(line)}</code>?`, back: "main" };
     return show(c.text, [[["✅ Yes, start", `r:${line}`], ["✖️ Cancel", `m:${c.back}`]]]);
   }
   if (data.startsWith("r:")) {
@@ -709,8 +733,8 @@ async function handle(env, chatId, replyTo, text) {
 function describe(name, inputs) {
   const d = (s) => new Date(`${s}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
   if (inputs.today) return "Today so far";
+  if (inputs.snapshot) return (inputs.erp_only ? "ERP vs VMS · " : "") + (inputs.snapshot === "current" ? "This month" : inputs.snapshot);
   if (inputs.erp_only) return "ERP vs VMS · yesterday and today";
-  if (inputs.snapshot) return inputs.snapshot === "current" ? "This month" : inputs.snapshot;
   if (inputs.dry_run) return "Dry run · nothing posted";
   if (inputs.master_only) return "Master sheet only · nothing posted";
   if (inputs.disputes) return "Master + delivery disputes due · LIVE";
@@ -718,6 +742,7 @@ function describe(name, inputs) {
   if (name === "ajiospf") return "LIVE · posts on AJIO";
   if (name === "invpush") return "LIVE · pushes every channel";
   if (name === "invretry") return "LIVE · pushes failed listings again";
+  if (name === "fkprice") return "LIVE · changes Flipkart prices";
   if (inputs.days) return `Today + ${inputs.days} days back`;
   if (inputs.day) return d(inputs.day);
   if (inputs.date) return d(inputs.date);

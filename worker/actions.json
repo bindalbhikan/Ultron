@@ -62,7 +62,7 @@
       "snapshot",
       "erp_only"
     ],
-    "about": "Myntra VMS report. inputs: from, to (YYYY-MM-DD); erp_only=1 for ERP vs VMS text on Telegram (no image); snapshot=current or YYYY-MM for a MON-YY VMS sheet picture (not ERP vs VMS)",
+    "about": "Myntra VMS report. inputs: from, to (YYYY-MM-DD); erp_only=1 for ERP vs VMS text on Telegram; snapshot=current or YYYY-MM for a MON-YY VMS sheet picture, snapshot + erp_only=1 for the ERP VS VMS sheet picture",
     "auto": true,
     "chat": true,
     "fields": {
@@ -82,7 +82,7 @@
         "type": "string"
       },
       "erp_only": {
-        "description": "1 = only ERP vs VMS (packed yesterday and today)",
+        "description": "1 = only ERP vs VMS (packed yesterday and today); with snapshot: the ERP VS VMS sheet picture",
         "default": "",
         "type": "string"
       }

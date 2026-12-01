@@ -32,6 +32,11 @@ MONTHS.update({m.upper(): i for i, m in enumerate(calendar.month_name) if m})
 MONTHS["SEPT"] = 9
 
 
+def erp_sheet_name(year: int, month: int) -> str:
+    """The ERP vs VMS month sheet, e.g. 'ERP VS VMS NOV-26'."""
+    return f"ERP VS VMS {calendar.month_abbr[month].upper()}-{year % 100:02d}"
+
+
 def sheet_month(name: str) -> tuple[int, int] | None:
     m = re.fullmatch(r"([A-Za-z]+)[-_ ]?(\d{2}|\d{4})", name.strip())
     if not m or m.group(1).upper() not in MONTHS:
@@ -183,7 +188,7 @@ class VmsWorkbook:
         """'ERP VS VMS MON-YY': one row per day from the 1st to `upto`, per channel the parcels
         packed in the ERP, how many have a VMS scan, and the %; a TOTAL row closes it.
         The sheet is rebuilt on every run from the sources."""
-        name = f"ERP VS VMS {calendar.month_abbr[month].upper()}-{year % 100:02d}"
+        name = erp_sheet_name(year, month)
         st = self._styles()
         if name in self.wb.sheetnames:
             idx = self.wb.index(self.wb[name])
@@ -241,7 +246,7 @@ class VmsWorkbook:
 
     def erp_month_days(self, year: int, month: int, codes: list[str]) -> dict:
         """{date: {code: [erp, vms]}} as the 'ERP VS VMS MON-YY' sheet has them (empty if no sheet)."""
-        name = f"ERP VS VMS {calendar.month_abbr[month].upper()}-{year % 100:02d}"
+        name = erp_sheet_name(year, month)
         if name not in self.wb.sheetnames:
             return {}
         ws = self.wb[name]

@@ -14,7 +14,7 @@ on:
         description: "Picture of a month sheet instead of the report (current or YYYY-MM)"
         default: ""
       erp_only:
-        description: "1 = only ERP vs VMS (packed yesterday and today)"
+        description: "1 = only ERP vs VMS (packed yesterday and today); with snapshot: the ERP VS VMS sheet picture"
         default: ""
       chat_id:
         description: "Telegram chat for this run's report (empty = default chat)"
@@ -67,7 +67,7 @@ jobs:
       - name: Run report
         run: |
           if [ -n "$IN_SNAPSHOT" ]; then
-            bash scripts/github/ci_run.sh vms --snapshot "$IN_SNAPSHOT"
+            bash scripts/github/ci_run.sh vms --snapshot "$IN_SNAPSHOT" ${IN_ERP_ONLY:+--erp-only}
           elif [ -n "$IN_ERP_ONLY" ]; then
             bash scripts/github/ci_run.sh vms --erp-only
           elif [ -n "$IN_FROM" ]; then

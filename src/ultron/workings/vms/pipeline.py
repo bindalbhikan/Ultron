@@ -21,7 +21,7 @@ from ..core.drive import DriveFile
 from ..core.files import replace_atomically
 from .myntra import MYNTRA_AWB, list_rows, myntra_awbs
 from .vms import VmsClient
-from .workbook import CODES, VmsWorkbook, sheet_month
+from .workbook import CODES, VmsWorkbook, erp_sheet_name, sheet_month
 from ..core import clients
 
 BOOK_NAME = "MYNTRA ORDER ID WISE VMS.xlsx"
@@ -122,20 +122,27 @@ def open_book(args) -> tuple[DriveFile | None, Path]:
 
 
 def run_snapshot(args) -> int:
-    """Picture of a whole month sheet, sent to Telegram - the workbook is not changed."""
+    """Picture of a whole month sheet (with --erp-only the ERP VS VMS one), sent to Telegram -
+    the workbook is not changed."""
     from ..core.snapshot import sheet_png
     if args.snapshot and args.snapshot != "current":
         year, month = datetime.strptime(args.snapshot, "%Y-%m").timetuple()[:2]
     else:
         year, month = date.today().year, date.today().month
     _, path = open_book(args)
-    title = next((ws.title for ws in VmsWorkbook(path).wb.worksheets if sheet_month(ws.title) == (year, month)), None)
+    sheets = VmsWorkbook(path).wb.sheetnames
+    if args.erp_only:
+        title = erp_sheet_name(year, month) if erp_sheet_name(year, month) in sheets else None
+    else:
+        title = next((t for t in sheets if sheet_month(t) == (year, month)), None)
     if title is None:
-        raise RuntimeError(f"No sheet for {month:02d}-{year} in {BOOK_NAME}")
+        kind = "ERP VS VMS sheet" if args.erp_only else "sheet"
+        raise RuntimeError(f"No {kind} for {month:02d}-{year} in {BOOK_NAME}")
     png = sheet_png(path, title, output_dir("vms"))
     log.info("Sheet picture: %s", png)
     if not args.no_telegram:
-        telegram.send_file(png, f"<b>📊 Myntra VMS · {telegram.esc(title)}</b>")
+        icon = "🏭" if args.erp_only else "📊"
+        telegram.send_file(png, f"<b>{icon} Myntra VMS · {telegram.esc(title)}</b>")
         telegram.send_file(png, "Full size", as_document=True)  # photos are downscaled by Telegram
     return 0
 
@@ -272,7 +279,8 @@ def main(argv=None) -> int:
     p.add_argument("--only-no-vms", action="store_true",
                    help="refresh only the NO VMS sheet, leave the month-sheet counts untouched (for back-fills)")
     p.add_argument("--snapshot", nargs="?", const="current", metavar="YYYY-MM",
-                   help="send a picture of a month sheet to Telegram (default: this month)")
+                   help="send a picture of a month sheet to Telegram (default: this month; with --erp-only "
+                        "the ERP VS VMS sheet)")
     p.add_argument("--erp-only", action="store_true",
                    help="only ERP vs VMS (parcels packed in the ERP yesterday and today vs VMS scans)")
     p.add_argument("--no-erp", action="store_true", help="skip the ERP vs VMS part")

@@ -50,7 +50,7 @@ starts it with `runner=cloud` and the styles are looked up by the ULTRON app's A
 * When myntra.com (and the phone) answer for less than 80% of the styles the report is not written
   (a blocked run would show live groups as not live).
 * **Submitting** (`--submit`, by hand; the scheduled run only checks): workflow input `submit=1`, Telegram
-  `/grouping submit [phone]` or Menu > Myntra > Colour grouping > Submit pending groups (asks first); every account's
+  `/grouping submit [phone]` or Menu > Myntra > Colour grouping > Submit pending groups / Submit again / Submit via phone (each asks first); every account's
   pending groups, each in the account that lists its styles:
   `submit=again` (`--again`, `/grouping submit again`) sends every NOT DONE group, rejected / failed / recently
   approved ones too (owner, 6 Nov 2026); only a job still waiting on Myntra holds a group back. each pending group's file goes up on its

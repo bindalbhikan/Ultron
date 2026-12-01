@@ -1,6 +1,6 @@
 # Myntra VMS — `python run.py vms`
 
-**When**: 5:30 PM daily. On demand: `/vms`, `/vms FROM TO`, `/vms erp`, `/vmspic [YYYY-MM]`.
+**When**: 5:30 PM daily. On demand: `/vms`, `/vms FROM TO`, `/vms erp`, `/vmspic [last | YYYY-MM]` (VMS month sheet picture), `/vmspic erp [last | YYYY-MM]` (ERP VS VMS sheet picture). Menu > Myntra > VMS has a button for each.
 
 **Result**: `AGENT WORK/DAILY REPORTING/VMS/MYNTRA ORDER ID WISE VMS.xlsx` (`VMS_DRIVE_FILE_ID`).
 
