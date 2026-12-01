@@ -4,7 +4,7 @@
 14 Nov 2026, owner: a blank or wiped day is written again by the next run; a number = that many days);
 the SJIT orders come from the 30-day order report the 9:30 AM `myntra-reports` run asks for (the 7 AM
 `--sjit-request` run was dropped on 16 Nov 2026; by hand it only gives a head start, a refusal ends well). On demand: `/sale`, `/sale today`,
-`/sale FROM TO`, `/salepic [last | YYYY-MM]` (sheet picture; Menu > All channels > Sale: this month / last month).
+`/sale FROM TO`, `/salepic [last | YYYY-MM]` (sheet picture, sent once as a photo; Menu > All channels > Sale: this month / last month).
 
 **Result**: `AGENT WORK/DAILY REPORTING/DAILY SALE REPORT BINDAL/SALE REPORT.xlsx` (`SALE_DRIVE_FILE_ID`), one sheet per month
 (blocks per channel, rows GROSS / RETURN / Cancel / NET per day), Telegram day + month table.

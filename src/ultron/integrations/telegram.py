@@ -191,8 +191,8 @@ FILE_MAX = 50 * 1024 * 1024       # Bot API: a document up to 50 MB
 
 
 def send_file(path, chat: str | int | None = None, caption: str = "") -> bool:
-    """Send one file to one chat, or to every chat in TELEGRAM_CHAT_ID: a picture as a photo (inline) and also
-    as a document (Telegram downscales photos), anything else as a document."""
+    """Send one file to one chat, or to every chat in TELEGRAM_CHAT_ID: a picture once, as a photo (inline),
+    anything else as a document."""
     from pathlib import Path
     path = Path(path)
     token = env("TELEGRAM_BOT_TOKEN")
@@ -208,8 +208,8 @@ def send_file(path, chat: str | int | None = None, caption: str = "") -> bool:
     photo = path.suffix.lower() in PHOTO and size <= PHOTO_MAX
     ok = True
     for target in targets:
-        sends = [("sendPhoto", "photo", caption), ("sendDocument", "document", "Full size")] if photo \
-            else [("sendDocument", "document", caption)]
+        # one message per file (owner, 1 Dec 2026): a picture only as a photo, no second "Full size" copy
+        sends = [("sendPhoto", "photo", caption)] if photo else [("sendDocument", "document", caption)]
         for method, field, text in sends:
             with path.open("rb") as fh:
                 r = _post(token, method, data={"chat_id": target, "caption": text, "parse_mode": "HTML"},

@@ -386,7 +386,6 @@ def run_snapshot(args) -> int:
     if not args.no_telegram:
         caption = f"<b>📊 Sale Report · {telegram.esc(ws.title)}</b>"
         telegram.send_file(png, caption)
-        telegram.send_file(png, "Full size", as_document=True)  # photos are downscaled by Telegram
     return 0
 
 

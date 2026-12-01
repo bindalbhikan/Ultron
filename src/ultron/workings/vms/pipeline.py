@@ -143,7 +143,6 @@ def run_snapshot(args) -> int:
     if not args.no_telegram:
         icon = "🏭" if args.erp_only else "📊"
         telegram.send_file(png, f"<b>{icon} Myntra VMS · {telegram.esc(title)}</b>")
-        telegram.send_file(png, "Full size", as_document=True)  # photos are downscaled by Telegram
     return 0
 
 
