@@ -12,7 +12,7 @@ from ultron.agents import chat
 from ultron.core import config
 
 ROOT = Path(__file__).resolve().parents[1]
-CHANGES_OUTSIDE = {"ajiotat", "ajiospf", "myntraspf", "invpush", "labels", "smscatchup", "myntraotp",
+CHANGES_OUTSIDE = {"ajiotat", "ajiospf", "myntraspf", "invpush", "invretry", "labels", "smscatchup", "myntraotp",
                    "myntrareports", "myntrazerotd", "fkprice", "erpomsreturn", "ticketfollowup", "grouping", "mastersheet"}
 
 

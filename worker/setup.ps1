@@ -79,6 +79,7 @@ $commands = @(
     @{ command = "ajiospf";   description = "AJIO SPF (optional: dry, master)" },
     @{ command = "myntraspf"; description = "Myntra SPF master" },
     @{ command = "returns";   description = "Return analysis (optional: YYYY-MM)" },
+    @{ command = "invretry";  description = "OMSGuru failed listings: push again (optional: dry)" },
     @{ command = "dashboard"; description = "Dashboard sign-in link (10 min)" },
     @{ command = "help";      description = "All commands, and how to ask Ultron" }
 )

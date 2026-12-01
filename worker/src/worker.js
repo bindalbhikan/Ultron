@@ -102,8 +102,14 @@ const COMMANDS = {
             examples: ["/labels"], inputs: none("/labels") },
   listings: { workflow: "listings.yml", icon: "🧩", name: "Listing health", portal: "all", minutes: 6,
               examples: ["/listings"], inputs: none("/listings") },
-  invretry: { workflow: "inv-retry.yml", icon: "↻", name: "Retry failed inventory", portal: "all", minutes: 10,
-              examples: ["/invretry"], inputs: none("/invretry") },
+  // OMSGuru Channel > Listings > Failed (channel_listings/failed), warehouse by warehouse
+  invretry: { workflow: "inv-retry.yml", icon: "❌", name: "OMSGuru failed listings retry", portal: "all", minutes: 10,
+              examples: ["/invretry dry", "/invretry"],
+              inputs: (args) => {
+                if (args.length === 0) return {};
+                if (args.length === 1 && args[0].toLowerCase() === "dry") return { dry_run: "1" };
+                return "Use /invretry or /invretry dry";
+              } },
   invpush: { workflow: "inv-push.yml", icon: "🔄", name: "Inventory push", portal: "all", minutes: 3,
              examples: ["/invpush dry", "/invpush"],
              inputs: (args) => {
@@ -363,7 +369,8 @@ const SCREENS = {
       [["📈 Sale", "m:sale"], ["🌅 Morning report", "r:morning"]],
       [["⏰ SLA warning", "r:sla"], ["📉 Stock-out", "r:stock"]],
       [["🏷 Label check", "r:labels"], ["🧩 Listing health", "r:listings"]],
-      [["🔄 Inventory push", "m:inv"], ["🌙 Evening summary", "r:evening"]],
+      [["🔄 Inventory push", "m:inv"], ["❌ Failed listings", "m:invfailed"]],
+      [["🌙 Evening summary", "r:evening"]],
       [["📨 Returns SMS / POD catch-up", "r:smscatchup"], ["📋 MasterSheet", "r:mastersheet"]],
       back(),
     ],
@@ -380,8 +387,16 @@ const SCREENS = {
   inv: {
     title: "🔄 <b>Inventory push</b>\n<i>OMSGuru Push Inventory, every channel</i>\n\nRuns by itself every 3 hours.",
     rows: [
-      [["Retry failed inventory", "r:invretry"]],
       [["🧪 Dry run", "r:invpush dry"], ["⚠️ Push now", "c:invpush"]],
+      [["❌ Failed listings", "m:invfailed"]],
+      back("all"),
+    ],
+  },
+  invfailed: {
+    title: "❌ <b>OMSGuru failed listings</b>\n<i>Channel listings > Failed, warehouse by warehouse</i>\n\n" +
+      "Pushes the failed inventory again. Runs by itself at 10 AM and 3 PM.\n🧪 Count = only counts, pushes nothing",
+    rows: [
+      [["🧪 Count failed", "r:invretry dry"], ["⚠️ Push again now", "c:invretry"]],
       back("all"),
     ],
   },
@@ -417,6 +432,8 @@ const SCREENS = {
 const CONFIRM = {
   ajiospf: { text: "⚠️ <b>AJIO SPF · LIVE</b>\n\nRaises tickets and posts replies on AJIO.\nStart it?", back: "spf" },
   invpush: { text: "⚠️ <b>Inventory push · now</b>\n\nPushes inventory to every channel on OMSGuru.\nStart it?", back: "inv" },
+  grouping: { text: "⚠️ <b>Myntra colour grouping · submit</b>\n\nChecks, then uploads every account's pending groups on the partner portal.\nStart it?", back: "grouping" },
+  invretry: { text: "⚠️ <b>OMSGuru failed listings · push again</b>\n\nPushes every failed listing's inventory again, in each warehouse.\nStart it?", back: "invfailed" },
   portalreports: { text: "🗂 <b>Portal reports · last month</b>\n\nFetches every portal's order, return and payment reports again and replaces last month's files in PORTAL REPORTS; the Business report follows.\nOther month: /portalreports YYYY-MM\nStart it?", back: "reports" },
   myntrahistory: { text: "🗄 <b>Myntra order + return history</b>\n\nA long back-fill (hours). This button takes the workflow's default months; months already saved are skipped.\nOther months: /myntrahistory YYYY-MM YYYY-MM\nStart it?", back: "myntra" },
 };
@@ -445,6 +462,7 @@ const BOT_COMMANDS = [
   ["vms", "Myntra VMS (optional: dates, or erp)"], ["vmspic", "VMS sheet photo (optional: YYYY-MM)"],
   ["ajiotat", "AJIO TAT (optional: days)"], ["ajiospf", "AJIO SPF (optional: dry, master)"],
   ["myntraspf", "Myntra SPF master"], ["returns", "Return analysis (optional: YYYY-MM)"],
+  ["invretry", "OMSGuru failed listings: push again (optional: dry)"],
   ["dashboard", "Dashboard sign-in link (10 min)"], ["help", "All commands, and how to ask Ultron"],
 ].map(([command, description]) => ({ command, description }));
 
@@ -699,6 +717,7 @@ function describe(name, inputs) {
   if (name === "returns") return inputs.month ? `Month ${inputs.month}` : "Last month";
   if (name === "ajiospf") return "LIVE · posts on AJIO";
   if (name === "invpush") return "LIVE · pushes every channel";
+  if (name === "invretry") return "LIVE · pushes failed listings again";
   if (inputs.days) return `Today + ${inputs.days} days back`;
   if (inputs.day) return d(inputs.day);
   if (inputs.date) return d(inputs.date);
