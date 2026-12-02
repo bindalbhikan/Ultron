@@ -1,8 +1,8 @@
 # Flipkart Final TP update — `python run.py flipkart-price`
 
-**When**: 8:00 AM IST daily (`flipkart-price.yml`, started by the worker's cron, `SCHEDULE` in
-`worker/src/worker.js`). By hand: `/fkprice` (or `/fkprice dry`: plan only) on Telegram, the
-Flipkart menu > Final TP update (🧪 Dry run, or ⚠️ LIVE after a confirm), or the workflow. Built on the owner's instruction of 14 Nov 2026: this
+**When**: On request. Use `/fkprice` for a live update or `/fkprice dry` to preview in Telegram.
+In the Flipkart menu, open Final TP update and choose Dry run or confirm LIVE.
+The `flipkart-price.yml` workflow also supports manual dispatch. Built on the owner's instruction of 14 Nov 2026: this
 working changes live prices, but only toward the owner's own Final TP.
 
 **Input**: the newest `.xlsx` in Drive AGENT WORK > FLIPKART > PRICE UPDATE (14 Nov:

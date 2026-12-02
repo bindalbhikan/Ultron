@@ -56,6 +56,7 @@ Keep PROJECT_CONTEXT.md current with the active task and verified state.
 - Seller specifics live in `agent.toml` and `src/ultron/workings/`; `src/ultron/` core never names Bindal.
 - Free Cloudflare plan: at most **5 cron triggers** (`worker/wrangler.toml`); each `SCHEDULE` entry in
   `worker/src/worker.js` must use a time the triggers fire at.
+- Flipkart Final TP (bank settlement) updates run on request. Keep `fkprice` available in Telegram and outside the automatic schedule.
 - Myntra: never bypass reCAPTCHA, never log out of the portal. AJIO SPF tickets / replies only Wed + Sat.
 - **Browser**: Patchright only, opened through `ultron.core.browser`; add no other browser or
   fallback. Use it only where no API gives the data. A CAPTCHA or bot check is reported, never solved.

@@ -263,7 +263,8 @@ const SCHEDULE = [
   { ist: "11:00 AM on the 15th", cron: "30 5 * * *", day: 15, cmd: "portalreports", label: "Portal reports fresh",
     inputs: { fresh: "1" } },
   { ist: "7:00 AM Monday", cron: "30 1 * * *", weekdays: [1], cmd: "fkcalc" },
-  { ist: "8:00 AM daily", cron: "30 2 * * *", cmd: "fkprice" },
+  // Flipkart Final TP updates are manual on request.
+  // { ist: "8:00 AM daily", cron: "30 2 * * *", cmd: "fkprice" },
   { ist: "11:00 AM daily", cron: "30 5 * * *", cmd: "fklisting" },
   { ist: "11:30 AM daily", cron: "0 6 * * *", cmd: "listings" },
   { ist: "12:00 PM daily", cron: "30 6 * * *", cmd: "sla" },
@@ -379,7 +380,7 @@ const SCREENS = {
   },
   fkprice: {
     title: "💸 <b>Flipkart Final TP update</b>\n<i>prices toward the owner's Final TP sheet</i>\n\n" +
-      "Runs by itself at 8 AM.\n🧪 Dry run = plan only, nothing changed\n⚠️ LIVE = changes prices on Flipkart",
+      "Runs on request.\n🧪 Dry run = plan only, nothing changed\n⚠️ LIVE = changes prices on Flipkart",
     rows: [
       [["🧪 Dry run", "r:fkprice dry"], ["⚠️ LIVE", "c:fkprice"]],
       back("flipkart"),

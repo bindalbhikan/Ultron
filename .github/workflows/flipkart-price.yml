@@ -1,8 +1,7 @@
 name: Flipkart Final TP update
 
 on:
-  # Started by the Telegram worker's cron (SCHEDULE in worker/src/worker.js) or by hand: GitHub's
-  # own schedule started runs late or not at all.
+  # Started on request from Telegram or by manual workflow dispatch.
   workflow_dispatch:
     inputs:
       dry_run:

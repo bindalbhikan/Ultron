@@ -21,7 +21,7 @@
   deadstock  monthly dead / slow stock      python run.py deadstock --help
   myntra-otp 11 / 11:40 AM Myntra pickup / return OTPs python run.py myntra-otp --help
   listings   11:30 AM listing health        python run.py listings --help
-  flipkart-price 8 AM Flipkart settlement to Final TP  python run.py flipkart-price --help
+  flipkart-price on request Flipkart settlement to Final TP  python run.py flipkart-price --help
   flipkart-calc  Monday 7 AM Flipkart TP / SP calculator workbook  python run.py flipkart-calc --help
   flipkart-listing-file 11 AM Flipkart listing file (price, settlement, stock) to Drive  python run.py flipkart-listing-file --help
   myntra-tat 6:30 PM Myntra courier pickups   python run.py myntra-tat --help

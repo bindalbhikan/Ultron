@@ -1,6 +1,8 @@
 # Project context
 
-Updated: 30 Nov 2026.
+Updated: 2 Dec 2026.
+
+- Flipkart Final TP (bank settlement) is manual. The 8 AM job is disabled in the worker schedule, and Telegram keeps `/fkprice` and `/fkprice dry`.
 
 - Daily sale RETURN (30 Nov): filled from the Daily OTP sheet's RETURN rows (COUNT per day and block) into blank
   RETURN cells only (sale/returns.py); hand-typed numbers kept, differences named. Verify on the 1 Dec 3:30 PM run.
