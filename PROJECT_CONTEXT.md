@@ -2,6 +2,9 @@
 
 Updated: 2 Dec 2026.
 
+- Flipkart calculator: FBF and NON_FBF use separate national quotes on both pricing sheets.
+  On 2 Dec the Drive workbook was verified by checksum. All 292 independent quotes matched,
+  with 6,129 TP TO SP rows and 6,622 SP TO TP rows checked.
 - Flipkart Final TP (bank settlement) is manual. The 8 AM job is disabled in the worker schedule, and Telegram keeps `/fkprice` and `/fkprice dry`.
 
 - Daily sale RETURN (30 Nov): filled from the Daily OTP sheet's RETURN rows (COUNT per day and block) into blank

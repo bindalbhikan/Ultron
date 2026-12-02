@@ -8,10 +8,9 @@ Flipkart's settlement for a selling price (SP), as its own calculator gives it (
     fees            = commission + fixed fee (Rs 10, Rs 20 above 1,500) + collection + shipping
     settlement      = s - fees x 1.18 (GST) - s / (1 + product GST) x 0.6% (TCS 0.5% + TDS 0.1%)
 
-The slabs are not in Flipkart's rate card call (it shows the base 14%), so they are read from the
-calculator: for every brand + category, a sample of its live listings is priced every Rs 10 from
-100 to 3,000 and every change of CLF / commission % / fixed fee is narrowed to the rupee. The
-workbook's formulas use that table; Flipkart's own exact answer per listing sits beside them.
+Each brand, category and fulfilment profile is priced with a representative package. SP and
+payout use Flipkart's national split at every whole-rupee price from 100 to 3,000. A mixed
+listing's overall settlement can blend its FBF and NON_FBF orders.
 
 Laid out like the owner's Myntra calculator (PRICING/MYNTRA CAL V2): Summary, TP TO SP (every FSN
 of the Final TP file: P / F / C / L / S blocks per price slot, SP, the forward check, Flipkart's
@@ -22,10 +21,9 @@ Written to Drive AGENT WORK > FLIPKART > CALCULATOR as "Flipkart Calculator.xlsx
 from __future__ import annotations
 
 import argparse
-import math
 import logging
-import random
-from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
@@ -40,16 +38,12 @@ from ..core import clients
 
 log = logging.getLogger("bindal.flipkart_calc")
 
-LOW, HIGH, STEP = 100, 3000, 10      # prices scanned
+LOW, HIGH = 100, 3000      # prices scanned
 GST_ON_FEES = 0.18
 TCS_TDS = 0.006                      # TCS 0.5% + TDS 0.1% of the taxable value
 FOLDER = ("FLIPKART", "CALCULATOR")
 NAME = "Flipkart Calculator.xlsx"
 PARAMS = ("clf", "rate", "fixed", "collection", "shipping", "gst")
-
-
-def key_of(brand: str, vertical: str) -> str:
-    return f"{(brand or '').strip()}-{(vertical or '').strip()}"
 
 
 def package(x: dict) -> tuple:
@@ -58,11 +52,16 @@ def package(x: dict) -> tuple:
     return tuple(pk.get(k) for k in ("weight", "length", "breadth", "height"))
 
 
-def point(ans: dict) -> dict | None:
-    """The fee parameters of one calculator answer (Fulfilled by You / NON_FBF split)."""
+def group_key(brand, vertical, pack):
+    dimensions = ",".join("" if v is None else format(float(v), ".15g") for v in pack)
+    return f"{(brand or '').strip()}-{(vertical or '').strip()}|{dimensions}"
+
+
+def point(ans: dict, profile: str) -> dict | None:
+    """The fee parameters of one calculator answer (national split for the selected fulfilment profile)."""
     sp, s = ans.get("selling_price"), ans.get("seller_price")
-    zone = next((z for z in ans.get("zone_level_splits") or [] if z.get("fulfilment_type") == "NON_FBF"), None)
-    if not sp or s is None or not zone:
+    zone = next((z for z in ans.get("zone_level_splits") or [] if z.get("fulfilment_type") == profile), None)
+    if not sp or s is None or not zone or (zone.get("national") or {}).get("settlement_value") is None:
         return None
     sc = zone["settlement_calculator"]
     fee = {f["feeKey"]: float(f["nationalValue"]) for f in sc.get("feeGroups") or []}
@@ -72,85 +71,76 @@ def point(ans: dict) -> dict | None:
         gst = min((0.05, 0.12, 0.18), key=lambda g: abs(s / (tcs / 0.005) - 1 - g))
     rate = round(fee.get("platform_fee", 0) / s * 100, 1) / 100 if s else 0.0
     return {"sp": int(sp), "clf": int(ans.get("customer_logistics_fee") or 0), "rate": rate,
-            "fixed": fee.get("closing_fee", 0.0), "collection": fee.get("payment_fee", 0.0),
+            "fixed": sum(v for k, v in fee.items() if k not in ("platform_fee", "payment_fee", "forward_shipping_fee")), "collection": fee.get("payment_fee", 0.0),
             "shipping": fee.get("forward_shipping_fee", 0.0), "gst": gst,
-            "settlement": int(ans.get("settlement_value") or zone["national"]["settlement_value"])}
+            "settlement": int(zone["national"]["settlement_value"])}
 
 
 def settlement(sp: float, p: dict) -> int:
-    """The formula the workbook uses (kept in step with the Excel formulas below)."""
+    """Compare the fee breakdown with the quoted payout, including fee and tax rounding."""
     s = sp - p["clf"]
     fees = s * p["rate"] + p["fixed"] + p["collection"] + p["shipping"]
     return int(round(s - fees * (1 + GST_ON_FEES) - s / (1 + p["gst"]) * TCS_TDS))
 
 
-class Scanner:
-    """Prices listings of one brand + category through Flipkart's calculator; one listing takes one
-    price per call, so up to 50 prices go in one call spread over different listings."""
+def profile_quotes(client: FlipkartClient, tier, groups):
+    """For each package group, find a listing that returns the profile and read its whole-rupee quotes."""
+    samples = {}
+    for key, listings in sorted(groups.items()):
+        profile = key.rsplit("|", 1)[1]
+        # Dual-profile listings do not necessarily return both splits. Probe before selecting.
+        candidates = sorted(listings, key=lambda x: x.get("mrp") or 0, reverse=True)
+        for offset in range(0, len(candidates), 50):
+            batch = candidates[offset:offset + 50]
+            answers = client.calculator([{"listing_id": x["listing_id"], "selling_price": 500}
+                                         for x in batch], tier)
+            sample = next((x for x in batch if point(answers.get(x["listing_id"]) or {}, profile)), None)
+            if sample:
+                samples[key] = sample
+                break
+        if key not in samples:
+            log.warning("%s unavailable: Flipkart returned no national split", key)
 
-    def __init__(self, client: FlipkartClient, tier: str, listing_ids: list[str]):
-        self.client, self.tier, self.ids = client, tier, listing_ids[:50]
-        self.cache: dict[int, dict] = {}
+    ids = sorted({x["listing_id"] for x in samples.values()})
+    quotes = {k: {} for k in samples}
 
-    def prices(self, sps: list[int]) -> None:
-        todo = [s for s in dict.fromkeys(sps) if s not in self.cache]
-        for i in range(0, len(todo), len(self.ids)):
-            part = todo[i:i + len(self.ids)]
-            items = [{"listing_id": lid, "selling_price": sp} for lid, sp in zip(self.ids, part)]
-            ans = self.client.calculator(items, self.tier)
-            for lid, sp in zip(self.ids, part):
-                p = point(ans.get(lid) or {})
-                if p:
-                    self.cache[sp] = p
+    def read(sp):
+        answers = client.calculator([{"listing_id": lid, "selling_price": sp} for lid in ids], tier)
+        results = {}
+        for k, sample in samples.items():
+            answer = point(answers.get(sample["listing_id"]) or {}, k.rsplit("|", 1)[1])
+            if answer and answer["sp"] == sp:
+                results[k] = answer
+        return sp, results
 
-    def same(self, a: int, b: int) -> bool:
-        pa, pb = self.cache.get(a), self.cache.get(b)
-        return bool(pa and pb) and all(pa[k] == pb[k] for k in PARAMS)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for sp, results in pool.map(read, range(LOW, HIGH + 1)):
+            for key, answer in results.items():
+                quotes[key][sp] = answer
+            if sp % 500 == 0:
+                log.info("Read profile quotes through SP %d", sp)
+    return samples, quotes
 
-    def scan(self) -> list[dict]:
-        """Slab table: [{from, to, clf, rate, fixed, collection, shipping, gst}], to the rupee."""
-        grid = list(range(LOW, HIGH + 1, STEP))
-        self.prices(grid)
-        pairs = [(a, b) for a, b in zip(grid, grid[1:]) if a in self.cache and b in self.cache and not self.same(a, b)]
-        while pairs:                     # bisect every change of slab, all of them together
-            mids = [(a + b) // 2 for a, b in pairs]
-            self.prices(mids)
-            nxt = []
-            for (a, b), m in zip(pairs, mids):
-                if m not in self.cache:
-                    continue
-                lo, hi = (m, b) if self.same(a, m) else (a, m)
-                if hi - lo > 1:
-                    nxt.append((lo, hi))
-            pairs = nxt
-        rows, cur = [], None
-        for sp in sorted(self.cache):
-            p = self.cache[sp]
-            if cur and all(cur[k] == p[k] for k in PARAMS):
-                cur["to"] = sp
-                continue
-            if cur:
-                cur["to"] = sp - 1
-            cur = {"from": sp, "to": sp, **{k: p[k] for k in PARAMS}}
-            rows.append(cur)
-        if cur:
-            cur["to"] = 99999
-        if rows:
-            rows[0]["from"] = 0
-        return rows
 
-    def check(self) -> tuple[int, int]:
-        """(prices checked, formula == Flipkart) over every price the scan read."""
-        table = self.scan_cache or []
-        ok = n = 0
-        for sp, p in self.cache.items():
-            row = next((r for r in table if r["from"] <= sp <= r["to"]), None)
-            if row:
-                n += 1
-                ok += settlement(sp, row) == p["settlement"]
-        return n, ok
+def fee_slabs(points):
+    rows = []
+    for sp, values in sorted(points.items()):
+        if not rows or any(rows[-1][k] != values[k] for k in PARAMS):
+            if rows:
+                rows[-1]["to"] = sp - 1
+            rows.append({"from": sp if rows else 0, "to": HIGH, **{k: values[k] for k in PARAMS}})
+    if rows:
+        rows[-1]["to"] = 99999
+    return rows
 
-    scan_cache: list[dict] | None = None
+
+def reverse_prices(payouts):
+    """Lowest quoted SP reaching each whole-rupee TP, including across downward fee jumps."""
+    prices = []
+    for sp, payout in sorted(payouts.items()):
+        if payout >= len(prices):
+            prices.extend([sp] * (payout + 1 - len(prices)))
+    return prices
 
 
 def run(args) -> int:
@@ -160,32 +150,33 @@ def run(args) -> int:
     listings = client.listings("ACTIVE")
     groups: dict[str, list[dict]] = defaultdict(list)
     for x in listings:
-        if x.get("service_profile") in ("NON_FBF", "FBF_AND_NON_FBF"):
-            groups[key_of(x.get("brand"), x.get("vertical"))].append(x)
+        for profile in ("NON_FBF", "FBF"):
+            if x.get("service_profile") in (profile, "FBF_AND_NON_FBF"):
+                groups[group_key(x.get("brand"), x.get("vertical"), package(x)) + "|" + profile].append(x)
 
     params, rate_cards, checks, info = [], [], {}, {}
-    random.seed(7)
-    for key, xs in sorted(groups.items()):
-        own = [x for x in xs if x.get("service_profile") == "NON_FBF"] or xs
-        # the CLF also depends on the package (weight / size): price the most common package only
-        common = Counter(package(x) for x in own).most_common(1)[0][0]
-        own = [x for x in own if package(x) == common]
-        sample = random.sample(own, min(50, len(own)))
-        sc = Scanner(client, tier, [x["listing_id"] for x in sample])
-        table = sc.scan()
-        sc.scan_cache = table
-        checks[key] = sc.check()
-        brand, vertical = sample[0].get("brand") or "", sample[0].get("vertical") or ""
-        info[key] = {"brand": brand, "category": vertical, "listings": len(xs),
+    samples, quotes = profile_quotes(client, tier, groups)
+    for key, sample in samples.items():
+        profile = key.rsplit("|", 1)[1]
+        points = quotes[key]
+        if not points:
+            log.warning("%s unavailable: no quoted prices", key)
+            continue
+        common = package(sample)
+        table = fee_slabs(points)
+        checks[key] = len(points), sum(settlement(sp, p) == p["settlement"] for sp, p in points.items())
+        brand, vertical = sample.get("brand") or "", sample.get("vertical") or ""
+        info[key] = {"brand": brand, "category": vertical, "listings": len(groups[key]),
+                     "payouts": {sp: p["settlement"] for sp, p in points.items()},
                      "package": "{} kg, {}x{}x{}".format(*common)}
         for r in table:
             params.append({"Key": key, "Brand": brand, "Category": vertical, "SP from": r["from"], "SP to": r["to"],
                            "CLF": r["clf"], "Commission %": r["rate"], "Fixed fee": r["fixed"],
                            "Collection fee": r["collection"], "Shipping fee": r["shipping"], "Product GST %": r["gst"],
                            "Package (kg, cm)": "{} kg, {}x{}x{}".format(*common)})
-        log.info("%s: %d slabs, formula = Flipkart at %d of %d prices", key, len(table), checks[key][1], checks[key][0])
+        log.info("%s: %d slabs, fee breakdown matches payout at %d of %d prices", key, len(table), checks[key][1], checks[key][0])
         try:
-            rc = client.rate_card(sample[0]["product_id"], tier)
+            rc = client.rate_card(sample["product_id"], tier, profile)
             for part, v in rc.items():
                 for slab in ((v or {}).get("slabs") or {}).get("asp") or []:
                     ap = slab.get("agreementParameters") or {}
@@ -195,14 +186,15 @@ def run(args) -> int:
         except Exception as exc:  # noqa: BLE001 - the rate card is extra; the slab table is what counts
             log.warning("Rate card of %s not read: %s", key, exc)
 
+    if any(k.endswith("|FBF") for k in groups) and not any(k.endswith("|FBF") for k in info):
+        raise ValueError("No verified FBF quotes available. The existing Drive workbook was preserved.")
+
     # TP TO SP: every FSN of the Final TP file, with Flipkart's exact price for its TP
     tp_rows = []
-    try:
-        path = Path(args.file) if args.file else fetch_target_file()
-        targets = read_targets(path)
-    except Exception as exc:  # noqa: BLE001
-        log.warning("Final TP file not read: %s", exc)
-        targets = {}
+    path = Path(args.file) if args.file else fetch_target_file()
+    targets = read_targets(path)
+    if not targets:
+        raise ValueError("Final TP workbook contains no usable targets")
     by_fsn = defaultdict(list)
     for x in listings:
         by_fsn[str(x.get("product_id") or "").upper()].append(x)
@@ -211,24 +203,27 @@ def run(args) -> int:
                                for x, tp in want], tier) if want else {}
     for x, tp in want:
         a = exact.get(x["listing_id"]) or {}
-        tp_rows.append({"FSN": x["product_id"], "SKU": x["sku_id"], "Brand": x.get("brand"), "Category": x.get("vertical"),
+        tp_rows.append({"Profile": x.get("service_profile"), "Package": package(x), "FSN": x["product_id"], "SKU": x["sku_id"], "Brand": x.get("brand"), "Category": x.get("vertical"),
                         "MRP": x.get("mrp"), "Final TP": tp, "SP by Flipkart": a.get("selling_price") or None,
                         "Flipkart status": a.get("settlement_status"), "Current SP": x.get("ssp"),
                         "Current settlement": x.get("esp")})
-    sp_rows = [{"FSN": x["product_id"], "SKU": x["sku_id"], "Brand": x.get("brand"), "Category": x.get("vertical"),
+    sp_rows = [{"Profile": x.get("service_profile"), "Package": package(x), "FSN": x["product_id"], "SKU": x["sku_id"], "Brand": x.get("brand"), "Category": x.get("vertical"),
                 "MRP": x.get("mrp"), "Current SP": x.get("ssp"), "Settlement by Flipkart": x.get("esp")}
                for x in sorted(listings, key=lambda x: (x.get("brand") or "", x.get("vertical") or "", x["sku_id"]))]
 
-    slots = slots_of(params)
-    by_key = defaultdict(list)
-    for p in params:
-        by_key[p["Key"]].append(p)
+    reverse = {k: reverse_prices(v["payouts"]) for k, v in info.items()}
+    omitted = sorted(set(groups) - set(info))
     same = near = known = 0
     for t in tp_rows:
-        if t["SP by Flipkart"]:
+        profile = t["Profile"]
+        key = group_key(t["Brand"], t["Category"], t["Package"]) + "|" + str(profile)
+        if t["SP by Flipkart"] and key in reverse:
+            tp = t["Final TP"]
+            if not 0 < tp < len(reverse[key]):
+                continue
             known += 1
-            d = abs(price_for(t["Final TP"], by_key.get(key_of(t["Brand"], t["Category"]), []), slots)
-                    - t["SP by Flipkart"])
+            sp = reverse[key][tp]
+            d = abs(sp - t["SP by Flipkart"])
             same += d == 0
             near += d <= 1
     # 14 Nov: Flipkart's reverse calculator is itself off by Rs 1 at times (TP 417 -> SP 548, but its
@@ -244,11 +239,12 @@ def run(args) -> int:
     total = sum(n for k, (n, _) in checks.items() if not k.startswith("_"))
     good = sum(ok for k, (_, ok) in checks.items() if not k.startswith("_"))
     msg = [f"🧮 <b>Flipkart calculator · {started:%d %b}</b>",
-           f"{len(groups)} brand-categories, {len(params)} price slabs (tier {telegram.esc(tier)})",
-           f"Formula = Flipkart's calculator at {good:,} of {total:,} prices checked",
+           f"{len(info)} brand/category/package profiles, {len(params)} price slabs (tier {telegram.esc(tier)})",
+           f"{total:,} national payout quotes. Fee breakdown matches after rounding at {good:,} prices.",
            f"TP TO SP: {len(tp_rows):,} listings; formula SP = Flipkart's reverse SP for {same:,}, within Rs 1 for "
            f"{near:,} of {known:,} (Flipkart's reverse is itself Rs 1 off at times)",
            f"SP TO TP: {len(sp_rows):,} listings",
+           *(["Unavailable: " + telegram.esc(", ".join(omitted))] if omitted else []),
            *([f'<a href="{link}">Flipkart Calculator.xlsx</a>'] if link else [])]
     text = "\n".join(msg)
     if args.no_telegram:
@@ -265,22 +261,6 @@ def upload(path: Path) -> str:
         folder = folder.subfolder(name, create=True)
     fid = folder.put(path, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     return DriveFile(fid).url
-
-
-def price_for(tp: int, rows: list[dict], slots: list[dict]) -> int | None:
-    """The workbook's TP -> SP (TP TO SP sheet) in Python: per slot the SP whose rounded settlement
-    reaches the TP (aiming at TP - 0.5), the first that falls inside its slot."""
-    last = None
-    for s in slots:
-        p = next((r for r in rows if r["SP from"] <= s["start"] <= r["SP to"]), None)
-        if p is None:
-            continue
-        fees = (p["Fixed fee"] + p["Collection fee"] + p["Shipping fee"]) * (1 + GST_ON_FEES)
-        div = 1 - p["Commission %"] * (1 + GST_ON_FEES) - TCS_TDS / 1.05
-        last = max(s["start"], math.ceil((tp - 0.5 + fees) / div + p["CLF"] - 1e-9))
-        if last < s["threshold"]:
-            return last
-    return last
 
 
 def slots_of(params: list[dict]) -> list[dict]:
@@ -311,6 +291,9 @@ def write_workbook(out: Path, started, tier, params, rate_cards, checks, tp_rows
     def at(key: str, sp: int) -> dict:
         return next(p for p in by_key[key] if p["SP from"] <= sp <= p["SP to"])
 
+    if not keys:
+        raise ValueError("No verified fulfilment rates available for the calculator")
+
     wb = xlsxwriter.Workbook(str(out))
     bold = wb.add_format({"bold": True})
     title = wb.add_format({"bold": True, "font_size": 14})
@@ -321,6 +304,25 @@ def write_workbook(out: Path, started, tier, params, rate_cards, checks, tp_rows
     num2 = wb.add_format({"num_format": "#,##0.00"})
     sheets = {name: wb.add_worksheet(name) for name in
               ("Summary", "TP TO SP", "SP TO TP", "Parameter", "Parameter1", "Parameter Rate Card", "_Calc_Config")}
+
+    # Keep quotes from each national split. An absent quote stays blank in both directions.
+    quotes_ws = wb.add_worksheet("_Profile_Quotes")
+    quotes_ws.hide()
+    reverse_by_key = {k: reverse_prices(info[k]["payouts"]) for k in keys}
+    for i, key in enumerate(keys):
+        payouts = info[key]["payouts"]
+        quotes_ws.write(i, 0, key)
+        quotes_ws.write_row(i, 1, [payouts.get(sp) for sp in range(LOW, HIGH + 1)])
+        quotes_ws.write_row(len(keys) + i, 1, reverse_by_key[key])
+    wb.define_name("Profile_Keys", f"=_Profile_Quotes!$A$1:$A${len(keys)}")
+    wb.define_name("Profile_Payouts", f"=_Profile_Quotes!$B$1:${col(HIGH - LOW + 1)}${len(keys)}")
+    wb.define_name("Profile_Prices", f"=_Profile_Quotes!$B${len(keys) + 1}:${col(HIGH + 1)}${2 * len(keys)}")
+
+    def quote_formula(key, valid, value, reverse=False):
+        rates, low = ("Profile_Prices", 0) if reverse else ("Profile_Payouts", LOW)
+        lookup = f"INDEX({rates},MATCH({key},Profile_Keys,0),{value}-{low}+1)"
+        return (f'=IFERROR(IF(AND({valid},ISNUMBER({value}),{value}=INT({value}),'
+                f'{value}>={max(1, low)},{value}<={HIGH}),IF(ISNUMBER({lookup}),{lookup},""),""),"")')
 
     # _Calc_Config: slot numbers, price points, thresholds (price < threshold), slot starts
     ws = sheets["_Calc_Config"]
@@ -360,7 +362,7 @@ def write_workbook(out: Path, started, tier, params, rate_cards, checks, tp_rows
     ws.set_column(2, 2, 28)
     ws.set_column(3, 3, 20)
 
-    # Parameter1: Commission (% of seller price) and Fixed_Fee (Rs, incl. collection + shipping)
+    # Fixed_Fee holds all non-commission fees, including FBF pick and pack.
     ws = sheets["Parameter1"]
     hdr = ["Brand", "Category", "Vlookup", *[s["label"] for s in slots]]
     ws.write_row(0, 0, hdr, head)
@@ -372,7 +374,7 @@ def write_workbook(out: Path, started, tier, params, rate_cards, checks, tp_rows
     wb.define_name("Commission_Keys", f"=Parameter1!$C${c1}:$C${c2}")
     wb.define_name("Commission_Rates", f"=Parameter1!$D${c1}:${col(2 + n)}${c2}")
     f0 = len(keys) + 3                       # Fixed_Fee header row (0-based)
-    ws.write(f0 - 1, 0, "Fixed Fee (Rs, incl. collection fee and shipping fee)", bold)
+    ws.write(f0 - 1, 0, "Non-commission fees (Rs, including collection, shipping and FBF pick and pack)", bold)
     ws.write_row(f0, 0, hdr, head)
     for r, k in enumerate(keys, start=f0 + 1):
         ws.write_row(r, 0, [info[k]["brand"], info[k]["category"], k])
@@ -384,10 +386,31 @@ def write_workbook(out: Path, started, tier, params, rate_cards, checks, tp_rows
     ws.set_column(0, 1, 16)
     ws.set_column(2, 2, 28)
 
+    def fulfilment_cell(ws, row, column, listing):
+        base = group_key(listing["Brand"], listing["Category"], listing["Package"])
+        available = [mode for mode in ("NON_FBF", "FBF")
+                     if base + "|" + mode in info]
+        selected = listing["Profile"]
+        if selected == "FBF_AND_NON_FBF":
+            selected = next(iter(available), None)
+        ws.write(row, column, selected if selected in available else "Unavailable", inp)
+        if available:
+            ws.data_validation(row, column, row, column, {"validate": "list", "source": available})
+        # Guard even pasted values, which can bypass Excel list validation.
+        cell = f"{col(column)}{row + 1}"
+        valid = ",".join(f'{cell}="{mode}"' for mode in available)
+        key = base + "|" + selected if selected in available else None
+        quoted_base = base.replace('"', '""')
+        expression = f'"{quoted_base}|"&{cell}'
+        return (f"OR({valid})" if valid else "FALSE"), key, expression
+
+    def fee_formula(ws, r, c, formula, payout, fmt=None):
+        ws.write_formula(r, c, f'=IF(ISNUMBER({payout}),{formula[1:]},"")', fmt, "")
+
     # TP TO SP: TP, then per slot P (price point), F (fixed fee x 1.18), C (commission x 1.18),
     # L (CLF), S (SP for the TP in that slot); SP = the first slot whose S lies in it; then the check
     ws = sheets["TP TO SP"]
-    ids = ["FSN", "Brand", "Category", "SKU", "TP", "Brand-Category"]
+    ids = ["FSN", "Brand", "Category", "SKU", "TP", "Brand-Category", "Fulfilment"]
     blocks = {b: [f"{b}{i:02d}" for i in range(1, n + 1)] for b in "PFCLS"}
     tail = ["SP", "Sell Price", "Slab Slot", "Slab Price Point", "CLF", "Seller Price", "Comm %", "Comm",
             "Fixed Fee", "GST on Charges", "TDS_TCS", "Payout", "OG TP", "DELTA", "SP by Flipkart",
@@ -400,47 +423,53 @@ def write_workbook(out: Path, started, tier, params, rate_cards, checks, tp_rows
     for r, t in enumerate(tp_rows, start=1):
         x = r + 1
         key = f"$F{x}"
+        payout = f'{L("Payout")}{x}'
         ws.write_row(r, 0, [t["FSN"], t["Brand"], t["Category"], t["SKU"], t["Final TP"]])
-        ws.write_formula(r, 5, f'=B{x}&"-"&C{x}')
+        valid, default_key, expression = fulfilment_cell(ws, r, 6, t)
+        prices = reverse_by_key.get(default_key, [])
+        tp = t["Final TP"]
+        initial_sp = prices[tp] if isinstance(tp, int) and 0 < tp < len(prices) else ""
+        initial_payout = info[default_key]["payouts"][initial_sp] if initial_sp != "" else ""
+        ws.write_formula(r, 5, f'=IF({valid},{expression},"")')
         for k in range(1, n + 1):
-            p, f, c, l_, s = (L(f"{b}{k:02d}") for b in "PFCLS")
+            p = L(f"P{k:02d}")
             ws.write_formula(r, ci[f"P{k:02d}"], f'=IFERROR(INDEX(Price_Slots,1,{k}),"")')
-            ws.write_formula(r, ci[f"F{k:02d}"], f'=IF({p}{x}="","",IFERROR(INDEX(Fixed_Fee_Rates,MATCH({key},Fixed_Fee_Keys,0),{k})*(1+GST_On_Charges),0))')
-            ws.write_formula(r, ci[f"C{k:02d}"], f'=IF({p}{x}="","",IFERROR(INDEX(Commission_Rates,MATCH({key},Commission_Keys,0),{k})*(1+GST_On_Charges),0))')
-            ws.write_formula(r, ci[f"L{k:02d}"], f'=IF({p}{x}="","",IFERROR(INDEX(CLF_Rates,MATCH({key},CLF_Keys,0),{k}),0))')
-            ws.write_formula(r, ci[f"S{k:02d}"], f'=IF({p}{x}="","",IFERROR(MAX(INDEX(Slot_Starts,1,{k}),'
-                                                 f'ROUNDUP(($E{x}-0.5+{f}{x})/(1-{c}{x}-TDS_TCS)+{l_}{x},0)),""))')
-        s1, sn = L("S01"), L(f"S{n:02d}")
-        rng = f"{s1}{x}:{sn}{x}"
-        ws.write_formula(r, ci["SP"], f'=IFERROR(INDEX({rng},1,MATCH(1,INDEX(({rng}<Price_Thresholds)*({rng}<>""),0),0)),"")')
+            fee_formula(ws, r, ci[f"F{k:02d}"], f'=IF({p}{x}="","",IFERROR(INDEX(Fixed_Fee_Rates,MATCH({key},Fixed_Fee_Keys,0),{k})*(1+GST_On_Charges),0))', payout)
+            fee_formula(ws, r, ci[f"C{k:02d}"], f'=IF({p}{x}="","",IFERROR(INDEX(Commission_Rates,MATCH({key},Commission_Keys,0),{k})*(1+GST_On_Charges),0))', payout)
+            fee_formula(ws, r, ci[f"L{k:02d}"], f'=IF({p}{x}="","",IFERROR(INDEX(CLF_Rates,MATCH({key},CLF_Keys,0),{k}),0))', payout)
+            sp = f'{L("SP")}{x}'
+            ws.write_formula(r, ci[f"S{k:02d}"], f'=IF(AND(ISNUMBER({sp}),{sp}>=INDEX(Slot_Starts,1,{k}),'
+                             f'{sp}<INDEX(Price_Thresholds,1,{k})),{sp},"")')
+        ws.write_formula(r, ci["SP"], quote_formula(key, valid, f"E{x}", reverse=True), None, initial_sp)
         sell, slot, clf_, seller = (f"{L(c)}{x}" for c in ("Sell Price", "Slab Slot", "CLF", "Seller Price"))
         comm, fix, gst, tds = (f"{L(c)}{x}" for c in ("Comm", "Fixed Fee", "GST on Charges", "TDS_TCS"))
-        ws.write_formula(r, ci["Sell Price"], f"={L('SP')}{x}")
-        ws.write_formula(r, ci["Slab Slot"], f'=IFERROR(MATCH(1,INDEX(({sell}<Price_Thresholds)*(Price_Slots<>""),0),0),"")')
-        ws.write_formula(r, ci["Slab Price Point"], f'=IFERROR(INDEX(Price_Slots,1,{slot}),"")')
-        ws.write_formula(r, ci["CLF"], f"=IFERROR(INDEX(CLF_Rates,MATCH({key},CLF_Keys,0),{slot}),0)")
-        ws.write_formula(r, ci["Seller Price"], f'=IFERROR({sell}-{clf_},"")')
-        ws.write_formula(r, ci["Comm %"], f"=IFERROR(INDEX(Commission_Rates,MATCH({key},Commission_Keys,0),{slot}),0)", pct)
-        ws.write_formula(r, ci["Comm"], f'=IFERROR({seller}*{L("Comm %")}{x},"")', num2)
-        ws.write_formula(r, ci["Fixed Fee"], f"=IFERROR(INDEX(Fixed_Fee_Rates,MATCH({key},Fixed_Fee_Keys,0),{slot}),0)")
-        ws.write_formula(r, ci["GST on Charges"], f'=IFERROR(({comm}+{fix})*GST_On_Charges,"")', num2)
-        ws.write_formula(r, ci["TDS_TCS"], f'=IFERROR({seller}*TDS_TCS,"")', num2)
-        ws.write_formula(r, ci["Payout"], f'=IFERROR(ROUND({seller}-{comm}-{fix}-{gst}-{tds},0),"")')
+        ws.write_formula(r, ci["Sell Price"], f'=IF({L("SP")}{x}="","",{L("SP")}{x})')
+        fee_formula(ws, r, ci["Slab Slot"], f'=IFERROR(MATCH(1,INDEX(({sell}<Price_Thresholds)*(Price_Slots<>""),0),0),"")', payout)
+        fee_formula(ws, r, ci["Slab Price Point"], f'=IFERROR(INDEX(Price_Slots,1,{slot}),"")', payout)
+        fee_formula(ws, r, ci["CLF"], f"=IFERROR(INDEX(CLF_Rates,MATCH({key},CLF_Keys,0),{slot}),0)", payout)
+        fee_formula(ws, r, ci["Seller Price"], f'=IFERROR({sell}-{clf_},"")', payout)
+        fee_formula(ws, r, ci["Comm %"], f"=IFERROR(INDEX(Commission_Rates,MATCH({key},Commission_Keys,0),{slot}),0)", payout, pct)
+        fee_formula(ws, r, ci["Comm"], f'=IFERROR({seller}*{L("Comm %")}{x},"")', payout, num2)
+        fee_formula(ws, r, ci["Fixed Fee"], f"=IFERROR(INDEX(Fixed_Fee_Rates,MATCH({key},Fixed_Fee_Keys,0),{slot}),0)", payout)
+        fee_formula(ws, r, ci["GST on Charges"], f'=IFERROR(({comm}+{fix})*GST_On_Charges,"")', payout, num2)
+        fee_formula(ws, r, ci["TDS_TCS"], f'=IFERROR({seller}*TDS_TCS,"")', payout, num2)
+        ws.write_formula(r, ci["Payout"], quote_formula(key, valid, sell), None, initial_payout)
         ws.write_formula(r, ci["OG TP"], f"=E{x}")
-        ws.write_formula(r, ci["DELTA"], f'=IFERROR({L("Payout")}{x}-{L("OG TP")}{x},"")')
+        ws.write_formula(r, ci["DELTA"], f'=IF({sell}="","",{L("Payout")}{x}-{L("OG TP")}{x})')
         ws.write_row(r, ci["SP by Flipkart"], [t["SP by Flipkart"], t["Flipkart status"], t["Current SP"],
                                                t["Current settlement"], t["MRP"]])
         fk, mrp = f"{L('SP by Flipkart')}{x}", f"{L('MRP')}{x}"
         ws.write_formula(r, ci["Discount %"], f'=IF(OR({sell}="",N({mrp})=0),"",1-{sell}/{mrp})', pct)
         ws.write_formula(r, ci["REMARK"],
-                         f'=IF({sell}="","no slab",IF(AND({fk}<>"",ABS(N({fk})-{sell})=1),"Flipkart reverse SP Rs 1 off (its rounding)",'
+                         f'=IF({sell}="","Profile or price unavailable",IF({payout}>E{x},"Lowest quoted SP pays above TP",IF(OR(G{x}<>"{t["Profile"]}",E{x}<>{t["Final TP"]}),"Listing reference uses the original TP and profile",IF(AND({fk}<>"",ABS(N({fk})-{sell})=1),"Flipkart reverse SP Rs 1 off (its rounding)",'
                          f'IF(AND({fk}<>"",{fk}<>{sell}),"Flipkart SP differs (package / slab)",'
-                         f'IF({fk}="","TP in a fee-slab gap",IF({sell}<109,"below Rs 109",'
-                         f'IF(N({mrp})>0,IF(1-{sell}/{mrp}>0.9,"over 90% discount",""),""))))))')
+                         f'IF({fk}="","No listing reverse quote",IF({sell}<109,"below Rs 109",'
+                         f'IF(N({mrp})>0,IF(1-{sell}/{mrp}>0.9,"over 90% discount",""),""))))))))')
     ws.add_table(0, 0, max(rows, 1), len(cols) - 1, {"name": "Table5", "header_row": True, "autofilter": True,
                                                      "style": "Table Style Light 9",
                                                      "columns": [{"header": c} for c in cols]})
-    ws.freeze_panes(1, 6)
+    ws.set_column(6, 6, 14)
+    ws.freeze_panes(1, 7)
     ws.set_column(0, 3, 16)
     ws.set_column(ci["P01"], ci[f"S{n:02d}"], 7)
     ws.set_column(ci["SP"], len(cols) - 1, 11)
@@ -448,7 +477,7 @@ def write_workbook(out: Path, started, tier, params, rate_cards, checks, tp_rows
 
     # SP TO TP: every live listing; Sell Price is yours to change (yellow), Payout is the settlement
     ws = sheets["SP TO TP"]
-    cols = ["FSN", "Brand", "Category", "SKU", "Brand-Category", "MRP", "Sell Price", "Slab Slot", "Slab Price Point",
+    cols = ["FSN", "Brand", "Category", "SKU", "Fulfilment", "MRP", "Sell Price", "Slab Slot", "Slab Price Point",
             "CLF", "Seller Price", "Comm %", "Comm", "Fixed Fee", "GST on Charges", "TDS_TCS", "Payout",
             "Settlement by Flipkart", "Delta", "TP", "Remark"]
     ci = {c: i for i, c in enumerate(cols)}
@@ -456,27 +485,30 @@ def write_workbook(out: Path, started, tier, params, rate_cards, checks, tp_rows
     tp_of = {t["FSN"]: t["Final TP"] for t in tp_rows}
     for r, s in enumerate(sp_rows, start=1):
         x = r + 1
-        key = f"$E{x}"
         ws.write_row(r, 0, [s["FSN"], s["Brand"], s["Category"], s["SKU"]])
-        ws.write_formula(r, 4, f'=B{x}&"-"&C{x}')
+        valid, default_key, key = fulfilment_cell(ws, r, 4, s)
+        initial_payout = info.get(default_key, {}).get("payouts", {}).get(s["Current SP"], "")
         ws.write(r, 5, s["MRP"])
         ws.write(r, 6, s["Current SP"], inp)
-        ws.write_formula(r, ci["Slab Slot"], f'=IFERROR(MATCH(1,INDEX((G{x}<Price_Thresholds)*(Price_Slots<>""),0),0),"")')
-        ws.write_formula(r, ci["Slab Price Point"], f'=IFERROR(INDEX(Price_Slots,1,H{x}),"")')
-        ws.write_formula(r, ci["CLF"], f"=IFERROR(INDEX(CLF_Rates,MATCH({key},CLF_Keys,0),H{x}),0)")
-        ws.write_formula(r, ci["Seller Price"], f'=IFERROR(G{x}-J{x},"")')
-        ws.write_formula(r, ci["Comm %"], f"=IFERROR(INDEX(Commission_Rates,MATCH({key},Commission_Keys,0),H{x}),0)", pct)
-        ws.write_formula(r, ci["Comm"], f'=IFERROR(K{x}*L{x},"")', num2)
-        ws.write_formula(r, ci["Fixed Fee"], f"=IFERROR(INDEX(Fixed_Fee_Rates,MATCH({key},Fixed_Fee_Keys,0),H{x}),0)")
-        ws.write_formula(r, ci["GST on Charges"], f'=IFERROR((M{x}+N{x})*GST_On_Charges,"")', num2)
-        ws.write_formula(r, ci["TDS_TCS"], f'=IFERROR(K{x}*TDS_TCS,"")', num2)
-        ws.write_formula(r, ci["Payout"], f'=IFERROR(ROUND(K{x}-M{x}-N{x}-O{x}-P{x},0),"")')
+        fee_formula(ws, r, ci["Slab Slot"], f'=IFERROR(MATCH(1,INDEX((G{x}<Price_Thresholds)*(Price_Slots<>""),0),0),"")', f"Q{x}")
+        fee_formula(ws, r, ci["Slab Price Point"], f'=IFERROR(INDEX(Price_Slots,1,H{x}),"")', f"Q{x}")
+        fee_formula(ws, r, ci["CLF"], f"=IFERROR(INDEX(CLF_Rates,MATCH({key},CLF_Keys,0),H{x}),0)", f"Q{x}")
+        fee_formula(ws, r, ci["Seller Price"], f'=IFERROR(G{x}-J{x},"")', f"Q{x}")
+        fee_formula(ws, r, ci["Comm %"], f"=IFERROR(INDEX(Commission_Rates,MATCH({key},Commission_Keys,0),H{x}),0)", f"Q{x}", pct)
+        fee_formula(ws, r, ci["Comm"], f'=IFERROR(K{x}*L{x},"")', f"Q{x}", num2)
+        fee_formula(ws, r, ci["Fixed Fee"], f"=IFERROR(INDEX(Fixed_Fee_Rates,MATCH({key},Fixed_Fee_Keys,0),H{x}),0)", f"Q{x}")
+        fee_formula(ws, r, ci["GST on Charges"], f'=IFERROR((M{x}+N{x})*GST_On_Charges,"")', f"Q{x}", num2)
+        fee_formula(ws, r, ci["TDS_TCS"], f'=IFERROR(K{x}*TDS_TCS,"")', f"Q{x}", num2)
+        ws.write_formula(r, ci["Payout"], quote_formula(key, valid, f"G{x}"), None, initial_payout)
         ws.write(r, ci["Settlement by Flipkart"], s["Settlement by Flipkart"])
-        ws.write_formula(r, ci["Delta"], f'=IF(R{x}="","",IFERROR(Q{x}-R{x},""))')
+        current = s["Current SP"]
+        if isinstance(current, (int, float)):
+            ws.write_formula(r, ci["Delta"], f'=IF(OR(Q{x}="",R{x}="",G{x}<>{current},'
+                             f'E{x}<>"{s["Profile"]}"),"",Q{x}-R{x})')
         tpv = tp_of.get(s["FSN"])
         if tpv is not None:
             ws.write(r, ci["TP"], tpv)
-        ws.write_formula(r, ci["Remark"], f'=IF(T{x}="","",IF(Q{x}=T{x},"at TP",IF(Q{x}<T{x},"below TP","above TP")))')
+        ws.write_formula(r, ci["Remark"], f'=IF(Q{x}="","Profile or price unavailable",IF(T{x}="","",IF(Q{x}=T{x},"at TP",IF(Q{x}<T{x},"below TP","above TP"))))')
     ws.add_table(0, 0, max(len(sp_rows), 1), len(cols) - 1, {"name": "Table4", "style": "Table Style Light 9",
                                                              "columns": [{"header": c} for c in cols]})
     ws.freeze_panes(1, 0)
@@ -497,8 +529,8 @@ def write_workbook(out: Path, started, tier, params, rate_cards, checks, tp_rows
     # Summary
     ws = sheets["Summary"]
     ws.write(0, 0, "Flipkart calculator", title)
-    lines = [("Built", f"{started:%d %b %Y %H:%M}"), ("Seller tier", tier),
-             ("Brand-Categories", len(keys)), ("Price slots", n),
+    lines = [("Fulfilment", "Choose FBF or NON_FBF on each pricing sheet. Payout uses the national zone. Listing references can be blended."), ("Built", f"{started:%d %b %Y %H:%M}"), ("Seller tier", tier),
+             ("Brand-category profiles", len(keys)), ("Price slots", n),
              ("Listings in TP TO SP / SP TO TP", f"{len(tp_rows):,} / {len(sp_rows):,}"),
              ("TP TO SP: formula SP = Flipkart's reverse SP", "{1:,} of {0:,} listings".format(*checks.get("_tp_to_sp", (0, 0)))),
              ("TP TO SP: within Rs 1 of it", "{1:,} of {0:,} listings".format(*checks.get("_tp_to_sp_1", (0, 0)))),
@@ -507,10 +539,10 @@ def write_workbook(out: Path, started, tier, params, rate_cards, checks, tp_rows
              ("", ""),
              ("How a settlement is made", "Seller price = SP - CLF. Payout = seller price - Comm - Fixed Fee - "
               "GST on Charges (18%) - TDS_TCS (0.6% of seller price / 1.05)."),
-             ("Where the rates come from", "Flipkart's own settlement calculator, every Rs 10 from 100 to 3,000 for "
-              "each Brand-Category, every change narrowed to the rupee (Parameter, Parameter1, _Calc_Config)."),
-             ("TP TO SP", "Type the TP: S01..Snn is the SP for each slot, SP the first that falls in its slot "
-              "(as in the Myntra calculator). 'SP by Flipkart' is Flipkart's exact answer for the listing."),
+             ("Where the rates come from", "Flipkart's national settlement quotes at each whole-rupee SP from 100 to 3,000 for "
+              "each available brand, category, package and fulfilment profile."),
+             ("TP TO SP", "Type the TP. SP is the lowest quoted price reaching it. S01..Snn marks its slot. "
+              "The listing-level reverse quote can include both profiles."),
              ("SP TO TP", "Type a Sell Price (yellow): Payout is the settlement.")]
     for i, (a, b) in enumerate(lines, start=2):
         ws.write(i, 0, a, bold)
@@ -526,7 +558,7 @@ def write_workbook(out: Path, started, tier, params, rate_cards, checks, tp_rows
         cl = [p["CLF"] for p in rows_k]
         fx = sorted({p["Fixed fee"] + p["Collection fee"] + p["Shipping fee"] for p in rows_k})
         cnt, ok = checks.get(k, (0, 0))
-        ws.write_row(i, 0, [info[k]["brand"], info[k]["category"], info[k]["listings"], info[k]["package"],
+        ws.write_row(i, 0, [info[k]["brand"], info[k]["category"] + " / " + k.rsplit("|", 1)[1], info[k]["listings"], info[k]["package"],
                             f"{min(cm):.0%} - {max(cm):.0%}", f"{min(cl)} - {max(cl)}",
                             " / ".join(f"{v:g}" for v in fx), cnt, ok])
         ws.write_formula(i, 9, f'=IF(H{i + 1}=0,"",I{i + 1}/H{i + 1})', pct)

@@ -10,4 +10,5 @@
 - MasterSheet keeps every listing in MASTER DATA: old sheet rows, REMOVED LISTINGS history, OMSGuru (paused and disabled channels included) and PORTAL SHEET exports (CSV/TXT/XLS/XLSX). MASTER DATA has ONLY 23 standard columns (no portal raw columns). A listing absent from OMSGuru gets `UNMAPPED` in REMARK; a later match clears it. Never drop rows.
 - Adopted from old mapping tool (26 Nov 2026): colour stripping, size normalization (SMALL->S etc.), token collapse, AJIO JioCode->9-digit+colour, Meesho style_id-variation, prefix->brand map. INFERRED BRAND captures statistical inference before fallbacks. The run replaces the same Drive file, refuses overwrite if changed during run.
 - New working integration checklist includes workflow, watcher, command/menu, schedule, dashboard, run.py, docs page and sync.
+- Calculator: an FBF_AND_NON_FBF listing may return only one fulfilment split. Probe profile availability and use its national settlement; the listing-level ESP may blend both.
 - Flipkart Final TP (bank settlement) is manual. Keep the Telegram action and workflow dispatch, with no entry in the automatic schedule.

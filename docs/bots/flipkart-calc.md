@@ -5,7 +5,7 @@ in `worker/src/worker.js`). By hand: `/fkcalc` on Telegram, the Flipkart menu bu
 (🧮 Calculator), or the workflow. Reads only: no price is changed.
 
 **Result**: `Flipkart Calculator.xlsx` in Drive AGENT WORK > FLIPKART > CALCULATOR (replaced in
-place, same link), and a Telegram message with the link. Layout follows the owner's Myntra
+place, same link), and a Telegram message with the link. The build preserves the existing workbook if the Final TP input is missing or empty. Layout follows the owner's Myntra
 calculator (PRICING/MYNTRA CAL V2).
 
 **How Flipkart settles** (read from Flipkart's own calculator, 14 Nov 2026; Fulfilled by You):
@@ -18,11 +18,18 @@ calculator (PRICING/MYNTRA CAL V2).
 * settlement = seller price − (commission + fixed + collection + shipping) × 1.18 −
   seller price / (1 + product GST 5%) × 0.6% (TCS 0.5% + TDS 0.1%), rounded
 
-**How the slabs are found**: for every brand + category, up to 50 of its live listings with the most
-common package are priced together (one price per listing per call) every Rs 10 from 100 to
-3,000. Every change of CLF / commission % / fixed fee is narrowed to the rupee by halving. The
-formula is checked against every price read (Summary: "formula = Flipkart"; 14 Nov test,
-All About You apparel set: 351 of 351).
+**Fulfilment dropdown**. Choose FBF or NON_FBF in the yellow Fulfilment column on either pricing
+sheet. Each row offers the profiles with quotes for its brand, category and package. A mixed
+listing starts with NON_FBF when available. Flipkart can return only one split for a mixed
+listing. A missing profile or price is marked unavailable.
+
+**Price source**. For each distinct brand, category, package and fulfilment profile the build selects a representative
+listing that actually returns the requested national split. It reads Flipkart's national payout
+at every whole-rupee SP from 100 through 3,000 for those listings. FBF quotes include the
+applicable pick-and-pack fee. TP TO SP returns the lowest quoted SP paying at least the
+requested TP. Payout and DELTA show any excess when a fee slab skips the exact target.
+SP TO TP reads the quote for the selected SP. These are national-zone quotes for the sampled
+package. The listing-level SP and settlement reference columns can blend both fulfilment types.
 
 **Sheets** (laid out like the owner's Myntra calculator, PRICING/MYNTRA CAL V2; owner, 14 Nov 2026)
 
@@ -31,11 +38,11 @@ All About You apparel set: 351 of 351).
   often the workbook's SP equals Flipkart's exact SP in TP TO SP.
 * *TP TO SP* (`Table5`): every FSN of the Final TP file. TP, Brand-Category, then per price slot
   **P** (price point), **F** (fixed fee × 1.18), **C** (commission % × 1.18), **L** (CLF) and
-  **S** (the SP that reaches the TP in that slot); **SP** = the first S inside its slot. Then the
+  **S** (the selected SP in its matching slot); **SP** comes from the national quotes. Then the
   forward check: Sell Price, Slab Slot, Slab Price Point, CLF, Seller Price, Comm %, Comm,
   Fixed Fee, GST on Charges, TDS_TCS, Payout, OG TP, DELTA; and Flipkart's exact SP / status,
   current SP / settlement, MRP, Discount %, REMARK (Rs 109, 90% discount, fee-slab gap, Flipkart
-  differs). The SP aims at TP − 0.5, since Flipkart rounds the settlement.
+  differs). The hidden _Profile_Quotes sheet contains the forward and reverse lookup tables.
 * *SP TO TP* (`Table4`): every live listing; Sell Price (yellow) is yours to change; Payout is
   the settlement, beside Flipkart's own settlement, Delta, the Final TP and a remark.
 * *Parameter*: TDS_TCS (0.6% / 1.05 of seller price), GST_On_Charges (18%), and the CLF table
@@ -56,5 +63,4 @@ Checked 14 Nov in Excel: SP TO TP gives Flipkart's settlements exactly (110 → 
 501 → 371, 1,501 → 1,086, 2,000 → 1,506 for All About You apparel sets); TP TO SP gives
 DELTA 0.
 
-The formulas are for the group's common package; a listing with another package can differ by
-a few rupees of CLF. Flipkart's exact column (TP TO SP) is per listing.
+Only matching packages have selectable rates. The fee breakdown explains the quote and can differ by rounding.

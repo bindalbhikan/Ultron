@@ -12,7 +12,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 40   # ~25 brand-categories scanned (~10 s each) + 6,000 listings priced
+    timeout-minutes: 40   # National profile quotes batched across listings, then listing-level reverse quotes.
     env:
       TZ: Asia/Kolkata
       RUN_MODE: github-actions

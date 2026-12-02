@@ -105,6 +105,7 @@ here is a secret. Each section ends with the lessons that cost a run to learn.
     settlement_value, settlement_status (`SETTLEMENT_VALUE_ACHIEVED`, or `DELTA_IN_SETTLEMENT_VALUE` with price 0
     when the settlement falls in a fee-slab gap), total_fees_and_taxes, zone_level_splits (FBF / NON_FBF share,
     fee groups: commission, shipping, fixed fee, collection, pick and pack, with GST). The `esp` is this blended value.
+  * For fulfilment-specific pricing use the selected split’s national settlement_value. A mixed listing may return only NON_FBF. FBF can include pick_and_pack_fee.
   * Rate card: `POST /orchestrator/graphql?` `GetPlatformFeeOrchestrator` / `GetClosingFeeOrchestrator` /
     `GetCollectionFeeOrchestrator` / `GetReverseShippingFeeOrchestrator`, input `{serviceProfile, partnerContext:
     "flipkart", darwinTier, date, fsn}` → slabs by price (asp) or weight. 14 Nov, apparel set: commission 14%,
