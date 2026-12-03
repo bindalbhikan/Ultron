@@ -98,7 +98,7 @@ def unmanaged_rows(soup: Node) -> list[dict]:
         if m:
             code_of[product] = m.group(1)
         sku = name.attr("value", "") if name else ""
-        out.append({"id": key.attr("value", ""), "channel": img.attr("title", "").removesuffix(f" - {sku}"),
+        out.append({"id": key.attr("value", ""), "channel": (img.attr("title") or "").removesuffix(f" - {sku}"),
                     "listing": listing.attr("value", ""), "listing_sku": sku, "sku": code_of.get(product, "")})
     return out
 
