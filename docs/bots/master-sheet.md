@@ -60,12 +60,15 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
   In any other channel a row deleted by hand comes back while OMSGuru or a PORTAL SHEET file carries it.
 * **Fresh portal files** (owner, 3 Dec 2026; `master_sheet/portal_files.py`), read each run and **saved in PORTAL SHEET**:
   * Flipkart's listings of every state: `FLIPKART-LISTINGS.xlsx` (read instead of the owner's FLIPKART-ACTIVE / -ARCHIVE .xls).
-  * AJIO's active listings, one file per brand: `AJIO-LISTING-<BRAND>.xlsx` (read instead of the owner's AJIO-INV files, which
-    stay as they are: AJIO's list has no stock, theirs has). `AjioClient.listings`.
+  * AJIO's own inventory Excel of each brand, with both stores' stock: `AJIO-INV-<BRAND>.xlsx`, replaced
+    (`AjioClient.inventory_exports`; one made within the hour is taken). Active listings it leaves out (64 of LEIA, all FSH- SKUs)
+    go into `AJIO-LISTING-<BRAND>.xlsx`, without stock.
   * Each Myntra account's listings report of today or yesterday: `MYNTRA-LISTING-<ACCOUNT>.csv`, replaced
     (`core/myntra_listings.py`, the job myntra-reports makes at 9:30 AM; never asked for here).
   * One that fails or is incomplete leaves the copy in PORTAL SHEET in use, named in Telegram. A test run saves none.
-  * Still the owner's files, put there by hand: Amazon, Meesho, Nykaa, Cocoblu, Snapdeal, the MYNTRA-STYLE files (colour).
+  * Each Myntra account's style list (its COLOR): `MYNTRA-STYLE-<ACCOUNT>.csv`, replaced (`MyntraPortal.style_list`: today's, else
+    a new one is generated).
+  * Still the owner's files, put there by hand: Amazon, Meesho, Nykaa, Cocoblu, Snapdeal.
 * **AJIO's Brand** (owner, 3 Dec 2026): the brand whose AJIO file has the listing's JioCode, over whatever Brand the row had
   (the tool only knows an SKU prefix there). On 3 Dec AJIO's own brand and the owner's file names agreed on all 15,953 SKUs.
 * **No brand prefix in MY SKU / SIZE SKU / MASTER SKU / MASTER STYLE CODE** (owner, 3 Dec 2026): MASTER SKU and MASTER STYLE

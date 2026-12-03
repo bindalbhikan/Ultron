@@ -15,7 +15,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 60   # OMSGuru's listing export (under a minute), Flipkart's ~22,500 listings (~5 min), Myntra's reports (made at 9:30 AM)
+    timeout-minutes: 75   # about 13 minutes; AJIO's inventory Excel can take up to 20 more
     env:
       TZ: Asia/Kolkata
       RUN_MODE: github-actions

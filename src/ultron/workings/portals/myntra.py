@@ -55,6 +55,7 @@ HEADERS = {"Accept": "application/json", "X-Requested-With": "XMLHttpRequest",
            "x-myntra-app-name": "partners", "Origin": PORTAL, "Referer": f"{PORTAL}/Reports/ops-reports"}
 # Akamai bot-manager cookies live for minutes or hours and are renewed by the server;
 # they say nothing about when the login runs out
+STORE_ID = 2297           # Myntra's own store in the pricing calls, the same for every account
 NOT_LOGIN = re.compile(r"^(_abck|ak_bmsc|bm_\w+|_ga\w*|_gid|_gcl\w*)$")
 # SPF claims (captured from the portal, Oct 2026)
 SPF_API = "https://partnersapi.myntrainfo.com/api/spf"
@@ -493,6 +494,50 @@ class MyntraPortal:
         name = url.rsplit("/", 1)[-1].split("?")[0] or f"Seller_Orders_Report_{job.get('id')}.csv"
         log.info("Myntra report %s downloaded (%d bytes)", name, len(r.content))
         return name, r.content
+
+    def style_list(self, wait_minutes: int = 10) -> bytes:
+        """The account's style list CSV (Offers & Promo > Pricing > Generate Style List): brand, article type, ARTICLE NO,
+        COLOR, STYLE ID, MRP. Today's finished one, else a new one is generated. Read only: it changes no price."""
+        import gzip
+        import time
+
+        from ultron.core.retry import retry_call
+        base, kind = f"{API.rsplit('/', 1)[0]}/pricing", "BulkDownloadSeller"
+
+        def ask(method: str, path: str, **kw):
+            def once():
+                r = self.http.request(method, f"{base}{path}", headers=HEADERS, timeout=300, **kw)
+                if r.status_code >= 500:        # 502 / 503 for some seconds (3 Dec 2026)
+                    raise ConnectionError(f"Myntra style list: HTTP {r.status_code}")
+                return r
+            r = retry_call(once, tries=4, wait=lambda n: 10 * n, on=(OSError,), log=log, what="Myntra style list")
+            if r.status_code in (401, 403):
+                raise SessionExpired(f"portal answered HTTP {r.status_code}: logged out")
+            if r.status_code != 200:
+                raise RuntimeError(f"Myntra style list: HTTP {r.status_code}")
+            return r
+
+        def first(r) -> dict:
+            return next(iter(r.json().get("data") or []), {})
+
+        job = first(ask("POST", "/jobtracker/job/filterjobs", json={"pageIndex": 0, "pageSize": 1, "types": [kind]}))
+        if not (job.get("successFileName") and _ts(job.get("createdOn")) == date.today()):
+            job = first(ask("GET", f"/triggerDownloadStyles/{STORE_ID}/{kind}"))
+        until = time.monotonic() + wait_minutes * 60
+        while not (job.get("status") == "COMPLETED" and job.get("successFileName")):
+            if not job.get("id") or job.get("status") in ("FAILED", "INTERRUPTED", "HALTED") or job.get("errorFileName"):
+                raise RuntimeError(f"Myntra style list: job {job.get('status')}")
+            if time.monotonic() > until:
+                raise RuntimeError(f"Myntra style list not ready after {wait_minutes} minutes")
+            time.sleep(10)
+            job = first(ask("GET", f"/jobtracker/job/{job['id']}")) or job
+        data = ask("GET", "/jobtracker/download", params={"jobId": job["id"], "fileType": "success-file"}).content
+        if data[:2] == b"\x1f\x8b":             # the file itself is gzipped
+            data = gzip.decompress(data)
+        if b"STYLE ID" not in data[:500] or data.count(b"\n") < 2:
+            raise RuntimeError("Myntra style list: no styles in the file")
+        log.info("Myntra style list %s: %d bytes", job["id"], len(data))
+        return data
 
     def ensure(self, report_id: int, start: date, end: date, fresh: bool = False) -> dict:
         """A job of that report for exactly start..end: an existing one (done or running), else a

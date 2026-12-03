@@ -14,7 +14,7 @@ import logging
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urljoin
 
 from ultron.core import http
@@ -26,6 +26,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36")
 POB_IDS = ("DV00348890", "DV00316239")
 STORE_NAMES = {"DV00348890": "Fashfun - 394210", "DV00316239": "FASHFUN CLOTHING - 394210"}
+IST = timezone(timedelta(hours=5, minutes=30))      # the portal's times
 SAP_ID = "394210"
 CONTACT_NO = "9898896895"
 ASSIGNMENT_GROUP = "Primary_B2C"
@@ -211,6 +212,56 @@ class AjioClient:
             raise AjioError(f"AJIO listings: read {len(rows)} of {total}")
         log.info("AJIO %s listings: %d", status, len(rows))
         return list(rows.values())
+
+    def inventory_exports(self, brands: dict[str, str], wait_minutes: float = 20) -> dict[str, bytes]:
+        """{brand id: the portal's own inventory Excel of its active listings, with both stores' stock} (Inventory >
+        Download > Download Inventory Excel File). brands: id -> name. One asked for within the hour is taken (the portal
+        refuses a second within 30 minutes), else all are asked for, then waited for (seconds, at times 13 minutes)."""
+        head = {"Accept": "application/json, text/plain, */*", "X-Tenant": "AJIO"}
+
+        def batch(method: str, path: str = "", **kw) -> dict:
+            r = self._req(method, f"/malekith/schmidt/v1/batch{path}", headers=head, **kw)
+            if r.status_code not in (200, 201):
+                raise AjioError(f"AJIO inventory export: HTTP {r.status_code} {r.text[:120]}")
+            return http.json_of(r).get("result") or {}
+
+        def jobs() -> list[dict]:
+            return batch("GET", params={"identifier1": self.seller_id, "page": 0, "size": 20, "sort": "asc",
+                                        "batchType": "SID"}).get("content") or []
+
+        def wanted(brand_id: str) -> dict:
+            return {"brandId": brand_id, "brand": brands[brand_id], "ean": "", "catalogueStatus": "", "status": "ACTIVE", "brickId": ""}
+
+        since = (datetime.now(IST) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S")
+        recent = [j for j in jobs() if str(j.get("createdDate")) >= since and j["status"] in ("INITIALIZED", "PROCESSING", "COMPLETED")]
+        ids = {}
+        for brand_id in brands:
+            same = [j for j in recent if (j.get("batchInputs") or {}).get("stringInputMap") == wanted(brand_id)]
+            job = max(same, key=lambda j: j["createdDate"]) if same else batch("POST", "/create-n-initiate", json={
+                "identifier1": self.seller_id, "identifier2": "", "batchType": "SID",
+                "batchInputs": {"fileInputs": [], "stringInputMap": wanted(brand_id)}})
+            ids[job["id"]] = brand_id
+        out: dict[str, bytes] = {}
+        until = time.monotonic() + wait_minutes * 60
+        while True:
+            for job in jobs():
+                brand_id = ids.get(job["id"])
+                if brand_id is None or brand_id in out or job["status"] in ("INITIALIZED", "PROCESSING"):
+                    continue
+                file = ((job.get("result") or {}).get("success") or {}).get("resourceId")
+                if job["status"] != "COMPLETED" or not file:
+                    raise AjioError(f"AJIO inventory export {brands[brand_id]}: {job['status']}")
+                r = self._req("GET", f"/malekith/lockjaw/v1/resources/{file}", headers=head)
+                if r.status_code != 200 or r.content[:2] != b"PK":
+                    raise AjioError(f"AJIO inventory export {brands[brand_id]}: download HTTP {r.status_code}")
+                out[brand_id] = r.content
+                log.info("AJIO inventory export %s: %d bytes", brands[brand_id], len(r.content))
+            if len(out) == len(brands):
+                return out
+            if time.monotonic() > until:
+                late = ", ".join(n for i, n in brands.items() if i not in out)
+                raise AjioError(f"AJIO inventory export not ready after {wait_minutes:g} minutes: {late}")
+            time.sleep(10)
 
     # ------------------------------------------------------------ tickets
     def ticket_list(self, start: date, end: date, size: int = 200) -> list[dict]:

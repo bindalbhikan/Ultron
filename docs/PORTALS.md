@@ -73,6 +73,9 @@ here is a secret. Each section ends with the lessons that cost a run to learn.
   sellerStyleCode, tradeDiscount, product.size / color / mrp / style.brand / style.hsn. No stock in it (pobATP `{}`). The dashboard's
   `POST /malekith/vision/v1/dashboard/dropship/inventory/pob/{pob}/report?dohBucket=allInventory` gave currentStock null on every
   row and stops at 10,000. `.../updateInventory` beside it **changes the stock**: never called.
+* Inventory Excel per brand (`inventory_exports`, the MasterSheet; Inventory > Download): `POST /malekith/schmidt/v1/batch/create-n-initiate`
+  (batchType `SID`, brandId + brand), status in `GET /malekith/schmidt/v1/batch?batchType=SID`, file `GET /malekith/lockjaw/v1/resources/{resourceId}`.
+  Seconds, at times 13 minutes; a second one for the same brand within 30 minutes: HTTP 422. It has both stores' stock.
 * SPF tickets (list, detail, comment, create) — used by the AJIO SPF bot.
 
 ## Flipkart Seller Hub — `portals/flipkart.py`

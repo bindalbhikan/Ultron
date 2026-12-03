@@ -1,7 +1,8 @@
 """The portal files the MasterSheet run fetches itself, fresh each run (owner, 3 Dec 2026): Flipkart's listings of every
-state, AJIO's listings brand by brand, each Myntra account's listings report. They go into the run's input/ folder and
-are saved in PORTAL SHEET; the owner's older FLIPKART-*.xls and AJIO-INV-* files there are left as they are and no longer
-read. A portal that fails keeps the copy last saved, and Telegram names it."""
+state, AJIO's own inventory Excel of each brand (with stock), each Myntra account's listings report and style list
+(colour). They go into the run's input/ folder and are saved in PORTAL SHEET under the names the owner used; the owner's
+older FLIPKART-*.xls there are left as they are and no longer read. A portal that fails keeps the copy last saved, and
+Telegram names it."""
 from __future__ import annotations
 
 import logging
@@ -26,15 +27,13 @@ FLIPKART_SAVED = "FLIPKART-LISTINGS.xlsx"
 FLIPKART_FILE = "FLIPKART-LISTINGS.xls"     # its name in input/: the tool tells a Flipkart file by .xls
 FLIPKART_COLUMNS = {"Product Title": "title", "Seller SKU Id": "sku_id", "Flipkart Serial Number": "product_id",
                     "Listing ID": "listing_id"}
-AJIO_OWN, AJIO_FRESH = "AJIO-INV-", "AJIO-LISTING-"
+AJIO_EXPORT, AJIO_MISSING = "AJIO-INV-", "AJIO-LISTING-"      # the portal's Excel; the listings it leaves out
 AJIO_COLUMNS = ["JioCode", "EAN", "Seller Style Code", "Seller SKU", "Size", "Color", "HSN", "MRP", "Trade discount"]
 
 
 def superseded(name: str, names) -> bool:
     """An owner's file in PORTAL SHEET that a fresh one saved there replaces."""
-    if name.upper().startswith("FLIPKART-") and name.lower().endswith(".xls"):
-        return FLIPKART_SAVED in names
-    return name.upper().startswith(AJIO_OWN) and any(n.startswith(AJIO_FRESH) for n in names)
+    return name.upper().startswith("FLIPKART-") and name.lower().endswith(".xls") and FLIPKART_SAVED in names
 
 
 def input_name(name: str) -> str:
@@ -68,27 +67,44 @@ def brand_name(value) -> str:
     return low if low == L.canonical_brand(raw.upper()) else raw.title()    # the same for both: the tool knows the brand
 
 
-def write_ajio(out: Path, listings: list[dict]) -> None:
-    """One file per brand, in the layout of AJIO's own inventory file (a title row, the header, the listings). No stock
-    columns: the portal's list has no stock."""
-    brands = defaultdict(list)
-    for x in listings:
-        p = x["product"]
-        style = p["style"]
-        if not L.text(style.get("brand")):
-            raise RuntimeError(f"AJIO listing {x['jioCode']} has no brand")
-        brands[brand_name(style["brand"]).upper().replace(" ", "-")].append(
-            [x["jioCode"], x.get("ean"), x.get("sellerStyleCode"), x.get("sellerSKU"), p.get("size"), p.get("color"),
-             style.get("hsn"), p.get("mrp"), x.get("tradeDiscount")])
-    for brand, rows in brands.items():
-        write_sheets(out / f"{AJIO_FRESH}{brand}.xlsx",
-                     [(L.AJIO_SHEET_NAME, ["Catalog Data"] + [""] * (len(AJIO_COLUMNS) - 1), [AJIO_COLUMNS, *rows])])
-
-
 def ajio(out: Path) -> str:
-    listings = clients.ajio().listings()        # raises unless every one was read
-    write_ajio(out, listings)
-    return f"AJIO {len(listings):,}"
+    """Each brand's inventory Excel as the portal gives it. Active listings it leaves out (3 Dec 2026: 64 of LEIA's 3,409,
+    all FSH- SKUs) go into AJIO-LISTING-<BRAND>.xlsx in the same layout, without stock columns."""
+    client = clients.ajio()
+    brands = defaultdict(list)
+    for x in client.listings():         # raises unless every one was read
+        style = x["product"]["style"]
+        if not L.text(style.get("brand")) or not style.get("brandId"):
+            raise RuntimeError(f"AJIO listing {x['jioCode']} has no brand")
+        brands[style["brandId"], style["brand"]].append(x)
+    files = client.inventory_exports({brand_id: brand for brand_id, brand in brands})
+    left_out = 0
+    for (brand_id, brand), listings in brands.items():
+        name = brand_name(brand).upper().replace(" ", "-")
+        path = out / f"{AJIO_EXPORT}{name}.xlsx"
+        path.write_bytes(files[brand_id])
+        codes = ajio_codes(path)
+        if len(codes) < 0.7 * len(listings):
+            raise RuntimeError(f"AJIO's {brand} export has {len(codes):,} of {len(listings):,} listings")
+        rows = [[x["jioCode"], x.get("ean"), x.get("sellerStyleCode"), x.get("sellerSKU"), x["product"].get("size"),
+                 x["product"].get("color"), x["product"]["style"].get("hsn"), x["product"].get("mrp"), x.get("tradeDiscount")]
+                for x in listings if x["jioCode"] not in codes]
+        if rows:
+            left_out += len(rows)
+            write_sheets(out / f"{AJIO_MISSING}{name}.xlsx",
+                         [(L.AJIO_SHEET_NAME, ["Catalog Data"] + [""] * (len(AJIO_COLUMNS) - 1), [AJIO_COLUMNS, *rows])])
+    return f"AJIO {sum(map(len, brands.values())):,}" + (f" ({left_out} not in its Excel)" if left_out else "")
+
+
+def ajio_codes(path: Path) -> set[str]:
+    """The JioCodes in an AJIO inventory file."""
+    wb = load_workbook(path)
+    try:
+        if L.AJIO_SHEET_NAME not in wb.sheetnames:
+            return set()
+        return {L.text(row[0]) for row in wb[L.AJIO_SHEET_NAME].iter_rows(min_row=3, values_only=True) if row and L.text(row[0])}
+    finally:
+        wb.close()
 
 
 def myntra(account: str, out: Path) -> str:
@@ -97,12 +113,20 @@ def myntra(account: str, out: Path) -> str:
     return f"Myntra {account} {made:%d %b}"
 
 
+def myntra_styles(account: str, out: Path) -> str:
+    portal = clients.myntra(account)
+    (out / f"MYNTRA-STYLE-{account}.csv").write_bytes(portal.style_list())
+    clients.myntra_done(portal, account)
+    return f"Myntra {account} styles"
+
+
 def refresh(folder: Path, notes: list[str], portal=None) -> list[str]:
     """Fetch them all into the run's input/ folder and, when given, the PORTAL SHEET Drive folder; what is fresh. A
     failed one goes to the notes."""
     fresh = []
     for name, old, fetch in [("Flipkart", "FLIPKART-*.xls", flipkart), ("AJIO", "AJIO-*.xlsx", ajio),
-                             *((f"Myntra {a}", f"MYNTRA-LISTING-{a}.csv", lambda out, a=a: myntra(a, out)) for a in ACCOUNTS)]:
+                             *((f"Myntra {a}", f"MYNTRA-LISTING-{a}.csv", lambda out, a=a: myntra(a, out)) for a in ACCOUNTS),
+                             *((f"Myntra {a} style", f"MYNTRA-STYLE-{a}.csv", lambda out, a=a: myntra_styles(a, out)) for a in ACCOUNTS)]:
         with tempfile.TemporaryDirectory(prefix="portal_files_") as tmp:
             out = Path(tmp)
             try:
@@ -130,15 +154,9 @@ def ajio_brands(folder: Path) -> dict[str, str]:
     brand column). A JioCode in the files of two brands is left out."""
     found = defaultdict(set)
     for path in folder.glob("AJIO-*.xlsx"):
-        prefix = next((p for p in (AJIO_FRESH, AJIO_OWN) if path.name.upper().startswith(p)), None)
-        if not prefix:
-            continue
-        wb = load_workbook(path)
-        if L.AJIO_SHEET_NAME in wb.sheetnames:
-            for row in wb[L.AJIO_SHEET_NAME].iter_rows(min_row=3):
-                if row and L.text(row[0]):
-                    found[L.text(row[0])].add(brand_name(path.stem[len(prefix):]))
-        wb.close()
+        prefix = next((p for p in (AJIO_EXPORT, AJIO_MISSING) if path.name.upper().startswith(p)), None)
+        for code in ajio_codes(path) if prefix else ():
+            found[code].add(brand_name(path.stem[len(prefix or ""):]))
     return {code: next(iter(b)) for code, b in found.items() if len(b) == 1}
 
 

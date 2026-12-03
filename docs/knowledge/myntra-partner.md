@@ -57,6 +57,7 @@ agent without the owner's approval, and only through a working built for it.
 | `GET /api/pricing/fetchSellerTerms` | Read | the seller's commercial terms. |
 | `POST /api/pricing/filterDos/{partner}` | Read | discount overrides (`discountOverrideDTOs[]`: type, value, start / end, status) — which styles carry which discount (zero TD check). |
 | `POST /api/pricing/jobtracker/job/filterjobs`, `GET /api/pricing/jobtracker/job/{id}` | Read | status of bulk pricing jobs (`status`, `successFileName`, `errorFileName`). |
+| `GET /api/pricing/triggerDownloadStyles/2297/BulkDownloadSeller`, then `GET /api/pricing/jobtracker/download?jobId=&fileType=success-file` | Read (makes a file) | the account's style list CSV, gzipped: brand, article type, ARTICLE NO, COLOR, STYLE ID, MRP, discount. Used by the MasterSheet (`MyntraPortal.style_list`). The job list answers 502 / 503 at times: ask again. |
 | `POST /api/pricing/settlement-pricing/calculate/CALCULATE_SELLING_PRICE` | Read (calculator) | selling price for a wanted settlement amount. |
 | `PUT /api/pricing/settlement-pricing/approve/CALCULATE_SELLING_PRICE` | **Changes** | sets a style's selling price. Never by the agent (plan §5: prices are changed by people). |
 | `PUT /api/pricing/sellerDiscountAction/{partner}` `{discountOverrideIDStatuses[]}` | **Changes** | accepts / rejects discount overrides. Never by the agent. |

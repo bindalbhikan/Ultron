@@ -26,8 +26,8 @@ Updated: 2 Dec 2026.
 - MasterSheet (3 Dec): runs failed since 29 Nov on the MASTER SKU sheet's renamed columns; pipeline.py reads both sets.
   REMARK now UNMAPPED / INACTIVE / blank (mapped under another channel of the portal); channels Disabled in OMSGuru get
   no new rows. No-upload run OK: 120,728 listings, 141 UNMAPPED, 6,563 INACTIVE, 22,835 not added.
-- MasterSheet fresh files (3 Dec): Flipkart (every state), AJIO (per brand) and Myntra listings read from the portals each run
-  and saved in PORTAL SHEET; AJIO's Brand comes from its brand file. Open: Amazon, Meesho, Nykaa, MYNTRA-STYLE files by hand.
+- MasterSheet fresh files (3 Dec): Flipkart listings, AJIO's inventory Excel per brand, Myntra listings + style lists (colour) read from
+  the portals each run and saved in PORTAL SHEET; AJIO's Brand comes from its brand file. By hand still: Amazon, Meesho, Nykaa, Cocoblu, Snapdeal.
 - MasterSheet REMARK (3 Dec): UNMANAGED = on OMSGuru's UnManaged tab (192 rows; 2 UNMAPPED left); PORTAL COMBINED removed.
 - MasterSheet (3 Dec): fabric codes and the STATUS column come from the owner's Google ACTIVE INACTIVE SHEET each run; SKU prefixes
   only as approved (APPROVED_PREFIXES); a row without a SKU takes OMSGuru's.

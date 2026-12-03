@@ -100,12 +100,13 @@ def test_fresh_flipkart_file_is_read_by_the_tool_and_replaces_the_owners(tmp_pat
     monkeypatch.setattr(F, "ACCOUNTS", {"MAIN": 1})
     monkeypatch.setattr(F, "ajio", lambda out: (_ for _ in ()).throw(RuntimeError("down")))
     monkeypatch.setattr(F, "listings_report", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
+    monkeypatch.setattr(F, "myntra_styles", lambda *a: (_ for _ in ()).throw(RuntimeError("down")))
     (tmp_path / "FLIPKART-ARCHIVE.xls").write_bytes(b"old")
     (tmp_path / "MYNTRA-LISTING-MAIN.csv").write_bytes(b"old")
     notes = []
     assert F.refresh(tmp_path, notes) == ["Flipkart 2"]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["FLIPKART-LISTINGS.xls", "MYNTRA-LISTING-MAIN.csv"]
-    assert len(notes) == 2 and "AJIO" in notes[0] and "Myntra MAIN" in notes[1]
+    assert len(notes) == 3 and "AJIO" in notes[0] and "Myntra MAIN" in notes[1] and "Myntra MAIN style" in notes[2]
     rows, _ = L.combined_portal_rows(tmp_path)
     assert [(r[3], r[-1]) for r in rows if r[0] == "FLIPKART"] == [("LSTACTIVE", "ACTIVE"), ("LSTINACTIVATED_BY_FLIPKART", "BLOCKED")]
 
@@ -138,16 +139,27 @@ def test_master_sku_sheet_reads_the_old_and_the_renamed_columns(tmp_path):
         assert got.by_size == {"A-1-L": ("TOP-1-L", "TOP-1")} and got.by_family == {"A-1": "TOP-1"}
 
 
-def test_ajio_brand_is_the_one_whose_file_has_the_listing(tmp_path, monkeypatch):
+def _ajio_file(path, codes):
+    return write_sheets(path, [("B2C InventoryView", ["Catalog Data"] + [""] * 10, [
+        ["JioCode", "EAN", "Seller Style Code", "Seller SKU", "Size", "Color", "HSN", "MRP", "Trade discount", "A-1", "B-1"],
+        *([c, c, "E-18", "E-18-M", "M", "Blue", "61", "999", "60", "0", "7"] for c in codes)])])
+
+
+def test_ajio_files_are_the_portals_own_and_give_the_brand(tmp_path, monkeypatch):
     from ultron.workings.master_sheet import portal_files as F
+    (tmp_path / "in").mkdir()
 
     def listing(code, brand):
         return {"jioCode": code, "ean": code, "sellerStyleCode": "E-18", "sellerSKU": "E-18-M", "tradeDiscount": 60,
-                "product": {"size": "M", "color": "Blue", "mrp": "999", "style": {"brand": brand, "hsn": "61"}}}
+                "product": {"size": "M", "color": "Blue", "mrp": "999", "style": {"brand": brand, "brandId": brand[:2], "hsn": "61"}}}
 
     class Client:
         def listings(self):
-            return [listing("1", "FASHFUN CLOTHING"), listing("2", "Fyre Rose"), listing("3", "LEIA")]
+            return [listing("1", "FASHFUN CLOTHING"), listing("2", "Fyre Rose"), *(listing(c, "LEIA") for c in "3456")]
+
+        def inventory_exports(self, brands):        # LEIA's leaves out 6
+            assert brands == {"FA": "FASHFUN CLOTHING", "Fy": "Fyre Rose", "LE": "LEIA"}
+            return {i: _ajio_file(tmp_path / "x.xlsx", {"FA": "1", "Fy": "2", "LE": "345"}[i]).read_bytes() for i in brands}
 
     class Drive:
         saved: list = []
@@ -158,22 +170,58 @@ def test_ajio_brand_is_the_one_whose_file_has_the_listing(tmp_path, monkeypatch)
     monkeypatch.setattr(F.clients, "ajio", Client)
     monkeypatch.setattr(F, "flipkart", lambda out: (_ for _ in ()).throw(RuntimeError("down")))
     monkeypatch.setattr(F, "ACCOUNTS", {})
-    (tmp_path / "AJIO-INV-LEIA.xlsx").write_bytes(b"old")
-    assert F.refresh(tmp_path, [], Drive()) == ["AJIO 3"]
-    files = ["AJIO-LISTING-FASHFUN.xlsx", "AJIO-LISTING-FYRE-ROSE.xlsx", "AJIO-LISTING-LEIA.xlsx"]
-    assert sorted(p.name for p in tmp_path.iterdir()) == files == Drive.saved
-    assert F.ajio_brands(tmp_path) == {"1": "Fashfun", "2": "Fyre Rose", "3": "LEIA"}
+    (tmp_path / "in" / "AJIO-INV-LEIA.xlsx").write_bytes(b"old")
+    assert F.refresh(tmp_path / "in", [], Drive()) == ["AJIO 6 (1 not in its Excel)"]
+    files = ["AJIO-INV-FASHFUN.xlsx", "AJIO-INV-FYRE-ROSE.xlsx", "AJIO-INV-LEIA.xlsx", "AJIO-LISTING-LEIA.xlsx"]
+    assert sorted(p.name for p in (tmp_path / "in").iterdir()) == files == Drive.saved
+    brands = F.ajio_brands(tmp_path / "in")
+    assert brands == {"1": "Fashfun", "2": "Fyre Rose", **dict.fromkeys("3456", "LEIA")}
     rows = [_row("x", 1, "AJIO API"), _row("x", 2, "AJIO API"), _row("x", 3, "MYNTRA"), _row("x", 9, "AJIO API")]
     rows[0][3] = "Serein"
-    assert F.set_ajio_brands(rows, F.ajio_brands(tmp_path)) == 2 and [r[3] for r in rows] == ["Fashfun", "Fyre Rose", None, None]
-    assert [r[3] for r in L.combined_portal_rows(tmp_path)[0]] == ["1", "2", "3"]
+    assert F.set_ajio_brands(rows, brands) == 2 and [r[3] for r in rows] == ["Fashfun", "Fyre Rose", None, None]
+    assert sorted(r[3] for r in L.combined_portal_rows(tmp_path / "in")[0]) == list("123456")
+
+
+def test_a_myntra_style_list_is_unpacked_and_reused_the_same_day(monkeypatch):
+    import gzip
+    import json
+    from datetime import datetime, timedelta
+
+    import pytest
+    from ultron.workings.portals import myntra as mp
+    csv = b"BRAND NAME,ARTICLE NO,COLOR,STYLE ID\r\nFashfun,E-18,Blue,1\r\n"
+
+    class Answer:
+        def __init__(self, body, code=200):
+            self.content, self.status_code = body if isinstance(body, bytes) else json.dumps({"data": [body] if body else []}).encode(), code
+
+        def json(self):
+            return json.loads(self.content)
+
+    def portal(made, file):
+        job = {"id": 7, "status": "COMPLETED", "successFileName": "f", "createdOn": made.timestamp() * 1000}
+        p = mp.MyntraPortal.__new__(mp.MyntraPortal)
+        p.calls = []
+
+        class Http:
+            def request(self, method, url, **kw):
+                p.calls.append(url.rsplit("/pricing/", 1)[1])
+                return Answer(file if url.endswith("download") else job)
+        p.http = Http()
+        return p
+    p = portal(datetime.now(), gzip.compress(csv))
+    assert p.style_list() == csv and p.calls == ["jobtracker/job/filterjobs", "jobtracker/download"]
+    p = portal(datetime.now() - timedelta(days=1), csv)
+    assert p.style_list() == csv and p.calls[1] == "triggerDownloadStyles/2297/BulkDownloadSeller"
+    with pytest.raises(RuntimeError, match="no styles"):
+        portal(datetime.now(), b"<html>").style_list()
 
 
 def test_the_owners_files_are_not_read_once_fresh_ones_are_saved():
     from ultron.workings.master_sheet.portal_files import superseded
     names = {"FLIPKART-ARCHIVE.xls", "FLIPKART-LISTINGS.xlsx", "AJIO-INV-LEIA.xlsx", "AMAZON-LISTING.txt"}
     assert [n for n in sorted(names) if superseded(n, names)] == ["FLIPKART-ARCHIVE.xls"]
-    assert superseded("AJIO-INV-LEIA.xlsx", names | {"AJIO-LISTING-LEIA.xlsx"})
+    assert not superseded("AJIO-INV-LEIA.xlsx", names | {"AJIO-LISTING-LEIA.xlsx"})
 
 
 def test_an_approved_brand_prefix_is_not_part_of_a_sku():
@@ -270,3 +318,34 @@ def test_the_last_copy_is_used_when_google_is_down(tmp_path, monkeypatch):
     Folder.copy = None
     with pytest.raises(RuntimeError, match="nothing written"):
         F.read(tmp_path, Folder(), [], True)
+
+
+def test_an_ajio_export_of_the_last_hour_is_taken_not_asked_for_again():
+    import json
+    from datetime import datetime, timedelta
+
+    from ultron.workings.portals import ajio as A
+
+    class Answer:
+        def __init__(self, body, code=200):
+            self.status_code, self.content = code, body if isinstance(body, bytes) else json.dumps({"result": body}).encode()
+            self.text = self.content.decode("latin-1")
+
+        def json(self):
+            return json.loads(self.content)
+
+    def job(i, brand_id, brand, minutes):
+        made = datetime.now(A.IST) - timedelta(minutes=minutes)
+        return {"id": i, "status": "COMPLETED", "createdDate": made.strftime("%Y-%m-%dT%H:%M:%S.000"), "result": {"success": {"resourceId": "r" + i}},
+                "batchInputs": {"stringInputMap": {"brandId": brand_id, "brand": brand, "ean": "", "catalogueStatus": "", "status": "ACTIVE", "brickId": ""}}}
+    client, rows, asked = A.AjioClient.__new__(A.AjioClient), [job("a", "Y", "ONE", 10), job("b", "Z", "TWO", 300)], []
+    client.seller_id = "s"
+
+    def req(method, path, **kw):
+        if method == "POST":
+            asked.append(kw["json"]["batchInputs"]["stringInputMap"]["brand"])
+            rows.append(job("c", "Z", "TWO", 0))
+            return Answer(rows[-1], 201)
+        return Answer({"content": rows}) if path.endswith("/batch") else Answer(b"PK" + path[-2:].encode())
+    client._req = req
+    assert client.inventory_exports({"Y": "ONE", "Z": "TWO"}) == {"Y": b"PKra", "Z": b"PKrc"} and asked == ["TWO"]
