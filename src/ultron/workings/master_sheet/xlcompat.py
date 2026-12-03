@@ -6,6 +6,7 @@ left cell only, as openpyxl does; merged_cells.ranges lists the ranges (1-based,
 from __future__ import annotations
 
 from datetime import date, datetime, time
+from io import BytesIO
 from pathlib import Path
 
 from python_calamine import CalamineWorkbook
@@ -120,7 +121,8 @@ class XlsSheet:
 
 class XlsBook:
     def __init__(self, path):
-        self._book = CalamineWorkbook.from_path(str(path))
+        # by content, not by name: the run's own Flipkart file is an xlsx under the .xls name the tool looks for
+        self._book = CalamineWorkbook.from_filelike(BytesIO(Path(path).read_bytes()))
 
     def sheet_by_index(self, index: int) -> XlsSheet:
         return XlsSheet(self._book.get_sheet_by_index(index))

@@ -48,6 +48,7 @@ from ..core.app import run_bot
 from ..core.config import env, num
 from ..core.drive import DriveFolder, agent_folder
 from ..core import clients
+from ..core.myntra_listings import listings_report
 from ..core.tables import clean_id, read_text_csv
 
 log = logging.getLogger("bindal.myntra_grouping")
@@ -71,43 +72,17 @@ def subfolder(root: DriveFolder, names, create: bool = False) -> DriveFolder | N
     return f
 
 
-LISTINGS_REPORT_ID = 14   # Seller_Listings_Report (a snapshot, no dates)
-
-
-def newest_listings_job(jobs: list[dict], since: date) -> dict | None:
-    """The newest completed Seller_Listings_Report job created on or after `since`."""
-    from ..portals import myntra as mp
-    done = [j for j in jobs if j.get("reportId") == LISTINGS_REPORT_ID and str(j.get("status")).upper() == "COMPLETED"
-            and j.get("successFile") and (mp._ts(j.get("createdOn")) or date.min) >= since]
-    return max(done, key=lambda j: j.get("createdOn") or 0, default=None)
-
-
 def latest_listings(dest: Path) -> dict[str, Path]:
     """Each account's newest Seller_Listings_Report from the partner portal (since 16 Nov 2026 the
     9:30 AM myntra-reports run makes it there and no longer saves it to Drive): one of the last
     MYNTRA_GROUPING_LISTINGS_DAYS (1 = today or yesterday) is reused, else one is asked for and waited for."""
     from ..portals import myntra as mp
-    from ..return_analysis.sources import myntra_portal
     since = date.today() - timedelta(days=int(num("MYNTRA_GROUPING_LISTINGS_DAYS", 1)))
     found: dict[str, Path] = {}
     errors = []
     for account, seller in SELLER_OF.items():
         try:
-            portal = myntra_portal(account)
-            job = newest_listings_job(portal.jobs(100), since)
-            data = None
-            if job:
-                _, data = portal.download(job)
-                made = mp._ts(job.get("createdOn")) or date.today()
-                if len([ln for ln in data.splitlines() if ln.strip()]) < 2:
-                    # an empty listings report is wrong data (owner, 16 Nov 2026): a new one
-                    log.warning("%s listings job %s has no rows: asking for a new one", account, job.get("id"))
-                    data = None
-            if data is None:
-                log.info("%s: no listings report since %s on the portal, asking for one", account, since)
-                _, data = portal.collect(portal.schedule(None, None, LISTINGS_REPORT_ID), int(num("MYNTRA_REPORT_WAIT_MINUTES", 40)))
-                made = date.today()
-            mp.save_to_worker(env, portal.cookies(), account)
+            made, data = listings_report(account, since)
             # engine.py reads *Seller_Listings_Report_<seller id>.csv
             path = dest / f"{made}_Seller_Listings_Report_{seller}.csv"
             path.parent.mkdir(parents=True, exist_ok=True)

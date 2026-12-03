@@ -29,6 +29,7 @@ from ..core.app import run_bot
 from ..core.config import num, output_dir
 from ..core.xlsx import ACCENT2_HEADER, write_sheets
 from . import legacy as L
+from . import portal_files
 from .xlcompat import load_workbook
 
 log = logging.getLogger("bindal.master_sheet")
@@ -36,7 +37,7 @@ log = logging.getLogger("bindal.master_sheet")
 REMARK = "REMARK"
 UNMAPPED = "UNMAPPED"
 INACTIVE = "INACTIVE"
-OFF = {"INACTIVE", "DEACTIVE", "NO"}       # the portal files' Status of a listing that is not live (NO: Snapdeal)
+OFF = {"INACTIVE", "DEACTIVE", "NO", "BLOCKED", "ARCHIVED", "READY FOR ACTIVATION"}       # the portal files' Status of a listing that is not live (NO: Snapdeal)
 # the owner's names for the tool's two FINAL columns (24 Nov 2026), and its supporting files
 SHEET_NAME = {"FINAL SKU": "MASTER SKU", "FINAL MY SKU": "MASTER STYLE CODE"}
 TOOL_NAME = {v: k for k, v in SHEET_NAME.items()}
@@ -247,11 +248,13 @@ def run(args) -> int:
 
     files = portal_inputs(inputs, notes) if not args.inputs else []
     disabled: set[str] = set()
+    fresh: list[str] = []
     if args.inputs:
         for f in Path(args.inputs).iterdir():
             if f.is_file():
                 shutil.copy2(f, inputs / f.name)
     else:
+        fresh = portal_files.refresh(inputs, notes)
         disabled = omsguru_export(inputs)
         log.info("Channels disabled in OMSGuru (no new rows): %s", sorted(disabled))
     result = update(existing, inputs, supporting, disabled)
@@ -273,7 +276,7 @@ def run(args) -> int:
     shutil.copy2(out, output_dir("master_sheet") / ms.FILE)
     if target is not None:
         target.upload(out)
-    text = message(counts, files, notes, datetime.now())
+    text = message(counts, files, notes, datetime.now(), fresh)
     if args.no_telegram:
         print(text)
     else:
@@ -281,7 +284,7 @@ def run(args) -> int:
     return 0
 
 
-def message(c: dict, files: list[str], notes: list[str], now: datetime) -> str:
+def message(c: dict, files: list[str], notes: list[str], now: datetime, fresh=()) -> str:
     lines = [f"🗂 MasterSheet updated (OMSGuru mapping tool) · {now:%d %b %Y %I:%M %p}",
              f"MASTER DATA: {c['listings']:,} listings ({c['new'] + c['parked']:,} new, "
              f"{c['parked']:,} of them without a sized SKU)",
@@ -289,7 +292,8 @@ def message(c: dict, files: list[str], notes: list[str], now: datetime) -> str:
              f"Marked UNMAPPED (to be mapped in OMSGuru): {c['unmapped']:,}",
              f"Marked INACTIVE (not in OMSGuru, off on the portal): {c['inactive']:,}",
              f"Not added (channel disabled in OMSGuru): {c['skipped']:,}",
-             f"PORTAL SHEET files: {len(files)}"]
+             f"PORTAL SHEET files: {len(files)}",
+             f"Fresh from the portals: {', '.join(fresh) or 'none'}"]
     lines += notes
     lines.append(f"📁 Drive: AGENT WORK / {ms.FOLDER} / {ms.FILE}")
     return "\n".join(lines)

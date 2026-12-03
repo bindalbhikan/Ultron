@@ -62,7 +62,7 @@ def test_reports_without_asking_waits_for_the_daily_run_job(monkeypatch):
 
 
 def test_grouping_takes_the_newest_listings_job_of_today_or_yesterday():
-    from ultron.workings.myntra_grouping.pipeline import newest_listings_job
+    from ultron.workings.core.myntra_listings import newest_listings_job
     today = date.today()
     jobs = [{"id": 1, "reportId": 14, "status": "COMPLETED", "successFile": "a", "createdOn": _ms(today - timedelta(days=3))},
             {"id": 2, "reportId": 14, "status": "COMPLETED", "successFile": "b", "createdOn": _ms(today)},

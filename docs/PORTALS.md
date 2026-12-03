@@ -117,7 +117,10 @@ here is a secret. Each section ends with the lessons that cost a run to learn.
     some listings), down to −30% a time, up only 2 times a day, discount up to 90%, price at least Rs 109 in one step.
   * Stock: `POST /napi/listing/listingsStockCount` `[{listing_id, service_profile}]` (200 a call, 0.5 s) → by listing id
     `FBF: [{quantity, locationId}]`, `NON_FBF: [{quantity, reserved, locationId}]`. States readable in the listing table:
-    ACTIVE (6,388), INACTIVE (123), ARCHIVED (15,567); BLOCKED → HTTP 500.
+    ACTIVE, INACTIVE, INACTIVATED_BY_FLIPKART (= blocked), READY_FOR_ACTIVATION, ARCHIVED; counts: `GET
+    /napi/listing/listingsCountForStates` (3 Dec 2026: 6,622 / 103 / 175 / 0 / 15,577). **No row past 10,000** (HTTP 500): a
+    bigger state is read by `vertical`, then `brand` (filters are lists; values: `POST listingsFilterValues`). Each filter
+    misses the few listings without a value for it (4 and 6 of 15,577), so the re-reads take the two in turn.
   * The listing file (`POST /napi/listing/enqueueDownload`, `stockFileDownloadRequestStatus`, ~4 min for 6,388) gives a
     `file_link` under `/operations/downloadFile/`; the download path behind it was not found (the bare link and
     `/napi/...` guesses give HTML / 404). Not needed: the listing table has the same prices.

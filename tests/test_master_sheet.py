@@ -65,6 +65,33 @@ def test_disabled_channels_by_the_tools_names():
     assert P.disabled_channels([{"channel": c, "status": st} for c, st in rows]) == {"AJIO", "AMAZON DF"}
 
 
+def test_fresh_flipkart_file_is_read_by_the_tool_and_replaces_the_owners(tmp_path, monkeypatch):
+    from ultron.workings.master_sheet import portal_files as F
+
+    class Client:
+        def listings(self, state):
+            return [{"title": "T", "sku_id": f"E-18-{state[:1]}", "product_id": "FSN" + state, "listing_id": "LST" + state,
+                     "internal_state": state}] if state in ("ACTIVE", "INACTIVATED_BY_FLIPKART") else []
+
+    monkeypatch.setattr(F.clients, "flipkart", Client)
+    monkeypatch.setattr(F, "ACCOUNTS", {"MAIN": 1})
+    monkeypatch.setattr(F, "listings_report", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
+    (tmp_path / "FLIPKART-ARCHIVE.xls").write_bytes(b"old")
+    (tmp_path / "MYNTRA-LISTING-MAIN.csv").write_bytes(b"old")
+    notes = []
+    assert F.refresh(tmp_path, notes) == ["Flipkart 2"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["FLIPKART-LISTINGS.xls", "MYNTRA-LISTING-MAIN.csv"]
+    assert len(notes) == 1 and "Myntra MAIN" in notes[0]
+    rows, _ = L.combined_portal_rows(tmp_path)
+    assert [(r[3], r[-1]) for r in rows if r[0] == "FLIPKART"] == [("LSTACTIVE", "ACTIVE"), ("LSTINACTIVATED_BY_FLIPKART", "BLOCKED")]
+
+
+def test_flipkart_reasons_are_names():
+    from ultron.workings.flipkart_price.listing_file import reasons
+    assert reasons({"reason_for_deactivation": [{"reason_code_display_name": "Low Product Rating"}] * 2}) == "Low Product Rating"
+    assert reasons({}) is None
+
+
 def test_master_rows_read_the_owners_column_names(tmp_path):
     head = [P.SHEET_NAME.get(c, c) for c in L.MASTER_COLUMNS] + ["REMARK"]
     row = [None] * len(head)

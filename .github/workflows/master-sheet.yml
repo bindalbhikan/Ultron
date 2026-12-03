@@ -15,7 +15,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 60   # OMSGuru's listing export (under a minute), the Myntra listing reports (a new one up to 40 min)
+    timeout-minutes: 60   # OMSGuru's listing export (under a minute), Flipkart's ~22,500 listings (~5 min), Myntra's reports (made at 9:30 AM)
     env:
       TZ: Asia/Kolkata
       RUN_MODE: github-actions
@@ -31,6 +31,9 @@ jobs:
       OMSGURU_EMAIL: ${{ secrets.OMSGURU_EMAIL }}
       OMSGURU_PASSWORD: ${{ secrets.OMSGURU_PASSWORD }}
       OMSGURU_OTP: ${{ secrets.OMSGURU_OTP }}
+      # Flipkart's listings of every state, read fresh
+      FLIPKART_EMAIL: ${{ secrets.FLIPKART_EMAIL }}
+      FLIPKART_PASSWORD: ${{ secrets.FLIPKART_PASSWORD }}
       # the Myntra portal sessions (the worker's store), for each account's listing report
       DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
       DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}

@@ -23,6 +23,11 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 DEFAULT_FBF_LOCATIONS = ["bhi_vas_wh_nl_01nl", "frk_bts", "gur_san_wh_nl_01nl", "malur_bts", "ulub_bts"]
 
 
+# the listing table's states (listingsCountForStates) -> the name a report shows
+STATES = {"ACTIVE": "ACTIVE", "INACTIVE": "INACTIVE", "INACTIVATED_BY_FLIPKART": "BLOCKED",
+          "READY_FOR_ACTIVATION": "READY FOR ACTIVATION", "ARCHIVED": "ARCHIVED"}
+
+
 class FlipkartError(RuntimeError):
     pass
 
@@ -286,24 +291,18 @@ class FlipkartClient:
         return out
 
     def listings(self, state: str = "ACTIVE", page_size: int = 100, complete: bool = True) -> list[dict]:
-        """Every listing in a state (ACTIVE, INACTIVE, ARCHIVED): sku_id, listing_id, product_id (FSN),
+        """Every listing in a state (one of STATES): sku_id, listing_id, product_id (FSN),
         vertical, mrp, ssp, esp ... No sort: a sorted list (demand_weight) repeats and skips rows across
-        pages (14 Nov: 6,388 rows, 5,389 listings), and 500 a page is refused. Raises unless every
-        listing was read; complete=False returns what was read (the caller names the shortfall)."""
-        rows, count = {}, None
-        for _ in range(4):           # unsorted paging still drops a few rows now and then (14 Nov: 6,384 of
-            page = 0                 # 6,388): read again and merge until every listing is in
-            while True:
-                data = self._post("/napi/listing/listingsDataForStates", {
-                    "search_text": "", "search_filters": {"internal_state": state},
-                    "column": {"pagination": {"batch_no": page, "batch_size": page_size}}})
-                got = data.get("listing_data_response") or []
-                count = data.get("count", count)
-                for x in got:
-                    rows[x["listing_id"]] = x
-                page += 1
-                if not got or page * page_size >= (count or 0):
-                    break
+        pages (14 Nov: 6,388 rows, 5,389 listings), and 500 a page is refused. A state of more than LIST_MAX
+        listings is read by category, then brand. Raises unless every listing was read; complete=False
+        returns what was read (the caller names the shortfall)."""
+        rows: dict[str, dict] = {}
+        count = None
+        for n in range(4):           # unsorted paging still drops a few rows now and then (14 Nov: 6,384 of 6,388):
+            # read again and merge until all are in. In parts, by category and by brand in turn: each filter misses
+            # the few listings without a value for it (3 Dec: 4 and 6 of 15,577)
+            split = ("brand", "vertical") if n % 2 else ("vertical", "brand")
+            count = self._read_listings(rows, {"internal_state": state}, page_size, split)
             if count is not None and len(rows) >= count:
                 break
             log.info("Flipkart listings: %d of %s read, reading again", len(rows), count)
@@ -312,6 +311,51 @@ class FlipkartClient:
             raise FlipkartError(f"Flipkart listings: read {len(rows)} of {count}")
         log.info("Flipkart %s listings: %d", state, len(rows))
         return list(rows.values())
+
+    LIST_MAX = 10_000                # the table gives no row past this one (HTTP 500; 3 Dec 2026)
+
+    def _read_listings(self, rows: dict[str, dict], filters: dict, page_size: int, split=("vertical", "brand")) -> int | None:
+        """Read the listings of these filters into rows (by listing id); the count Flipkart gives for them."""
+        page, count = 0, None
+        while True:
+            data = self._post("/napi/listing/listingsDataForStates", {
+                "search_text": "", "search_filters": filters,
+                "column": {"pagination": {"batch_no": page, "batch_size": page_size}}})
+            got = data.get("listing_data_response") or []
+            count = data.get("count", count)
+            for x in got:
+                rows[x["listing_id"]] = x
+            if (count or 0) > self.LIST_MAX:
+                if not split:
+                    raise FlipkartError(f"Flipkart listings: {count} in {filters}, over the {self.LIST_MAX} it gives")
+                for value in self._filter_values(filters["internal_state"], split[0]):
+                    self._read_listings(rows, {**filters, split[0]: [value]}, page_size, split[1:])
+                return count
+            page += 1
+            if not got or page * page_size >= (count or 0):
+                return count
+
+    def _filter_values(self, state: str, field: str) -> list[str]:
+        """The values a listing filter (vertical, brand) has in a state. Verticals come as a tree of {id, display_name}."""
+        data = self._post("/napi/listing/listingsFilterValues",
+                          {"internal_state": state, "requested_filter": field, "search_filters": {}})
+        out: dict[str, None] = {}
+
+        def walk(node) -> None:
+            if isinstance(node, dict):
+                if "id" in node:
+                    out[str(node["id"])] = None
+                else:
+                    for v in node.values():
+                        walk(v)
+            elif isinstance(node, list):
+                for v in node:
+                    walk(v)
+            elif isinstance(node, str):
+                out[node] = None
+
+        walk((data.get("search_filter_value") or {}).get(field))
+        return list(out)
 
     def calculator(self, items: list[dict], tier: str, chunk: int = 50) -> dict[str, dict]:
         """Flipkart's own settlement calculator, by listing id. Each item is

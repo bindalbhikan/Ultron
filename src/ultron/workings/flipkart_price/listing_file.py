@@ -1,5 +1,5 @@
-"""Flipkart listing file (11 AM daily): every ACTIVE and INACTIVE listing with its price, settlement
-and stock, saved to Drive AGENT WORK > FLIPKART > LISTING FILE > <Mon-YY> as
+"""Flipkart listing file (11 AM daily): every listing of every state (active, inactive, blocked by Flipkart, ready for
+activation, archived; owner, 3 Dec 2026) with its price, settlement and stock, saved to Drive AGENT WORK > FLIPKART > LISTING FILE > <Mon-YY> as
 "FLIPKART LISTING FILE <dd-Mon-yy>.xlsx" (owner, 14 Nov 2026). Reads only.
 
 Built from Seller Hub's listing table and stock call: the listing file Seller Hub itself generates
@@ -18,11 +18,19 @@ from ..core.app import run_bot
 from ..core.config import output_dir
 from ..core import clients
 from ..core.xlsx import write_sheets
+from ..portals.flipkart import STATES
 
 log = logging.getLogger("bindal.flipkart_listing_file")
 
 FOLDER = ("FLIPKART", "LISTING FILE")
-STATES = ("ACTIVE", "INACTIVE")
+
+
+def reasons(x: dict) -> str | None:
+    """Why Flipkart or the seller took the listing off: the reasons' names."""
+    found = (x.get("reason_for_deactivation") or []) + (x.get("reason_for_archival") or [])
+    names = [str(r.get("reason_code_display_name") or r.get("reason_code") or "") if isinstance(r, dict) else str(r)
+             for r in found]
+    return ", ".join(dict.fromkeys(n for n in names if n)) or None
 
 
 def rows_of(listings: list[dict], stock: dict[str, dict]) -> list[dict]:
@@ -37,7 +45,7 @@ def rows_of(listings: list[dict], stock: dict[str, dict]) -> list[dict]:
             "Seller SKU Id": x.get("sku_id"), "Flipkart Serial Number": x.get("product_id"),
             "Listing ID": x.get("listing_id"), "Title": x.get("title"), "Brand": x.get("brand"),
             "Category": x.get("vertical_display_name") or x.get("vertical"), "Vertical": x.get("vertical"),
-            "Listing Status": x.get("internal_state"), "MRP": mrp, "Selling Price": ssp,
+            "Listing Status": STATES.get(x.get("internal_state"), x.get("internal_state")), "MRP": mrp, "Selling Price": ssp,
             "Bank Settlement": x.get("esp"),
             "Discount %": round(1 - ssp / mrp, 4) if mrp and ssp is not None else None,
             "Service Profile": x.get("service_profile"),
@@ -50,7 +58,7 @@ def rows_of(listings: list[dict], stock: dict[str, dict]) -> list[dict]:
             "Weight (kg)": pk.get("weight"), "Length (cm)": pk.get("length"), "Breadth (cm)": pk.get("breadth"),
             "Height (cm)": pk.get("height"), "Discoverable": x.get("is_discoverable"),
             "Visibility": x.get("visibilityStatePostQc"), "Live Since": x.get("fk_release_date"),
-            "Deactivation Reason": ", ".join(map(str, x.get("reason_for_deactivation") or [])) or None,
+            "Deactivation Reason": reasons(x),
             "Product URL": f"https://www.flipkart.com{x['url']}" if x.get("url") else None})
     return out
 
@@ -67,13 +75,14 @@ def sorted_rows(rows: list[dict]) -> list[dict]:
 def run(args) -> int:
     now = datetime.now()
     client = clients.flipkart()
-    listings, short = [], []
+    found, short = {}, []
     for state in STATES:
         got = client.listings(state, complete=False)
         count = client.last_count or 0
         if len(got) < count:
             short.append(f"{state} {len(got):,} of {count:,}")
-        listings += got
+        found.update((x["listing_id"], x) for x in got)     # one that moved state while reading counts once
+    listings = list(found.values())
     stock = client.stock(listings)
     rows = sorted_rows(rows_of(listings, stock))
     name = f"FLIPKART LISTING FILE {now:%d-%b-%y}".upper() + ".xlsx"
@@ -94,7 +103,8 @@ def run(args) -> int:
     active = [r for r in rows if r["Listing Status"] == "ACTIVE"]
     own = [r["Your Stock"] or 0 for r in active]
     msg = [f"📄 <b>Flipkart listing file · {now:%d %b %H:%M}</b>",
-           f"Active {len(active):,} · Inactive {len(rows) - len(active):,}",
+           " · ".join(f"{name.capitalize()} {n:,}" for name in STATES.values()
+                      if (n := sum(r["Listing Status"] == name for r in rows))),
            f"Your stock {int(sum(own)):,} units · "
            f"out of stock (active) {sum(1 for s in own if s <= 0):,}",
            *([f"⚠️ Not all listings read: {', '.join(short)}"] if short else []),
