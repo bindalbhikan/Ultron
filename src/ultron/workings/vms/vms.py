@@ -55,14 +55,16 @@ class VmsClient:
     def scanned_awbs(self, start: date, end: date) -> set[str]:
         """Every AWB (and linked tracking id) with a scan between start and end."""
         awbs: set[str] = set()
-        page, total_pages = 0, 1
-        while page < total_pages:
+        page, more = 0, True
+        while more:
             data = self._scans_page(start, end, page)
-            for scan in data.get("list") or []:
+            rows = data.get("list") or []
+            for scan in rows:
                 if scan.get("awb"):
                     awbs.add(str(scan["awb"]).strip())
                 awbs.update(str(x).strip() for x in (scan.get("linkedTrackingIds") or []))
-            total_pages = int(data.get("totalPages") or 1)
             page += 1
+            # totalPages is 0 since Nov 2026 and only hasNext tells: the newest 500 scans alone were read (found 3 Dec)
+            more = bool(rows) and (bool(data.get("hasNext")) or page < int(data.get("totalPages") or 0))
         log.info("VMS scans %s -> %s: %d AWBs", start, end, len(awbs))
         return awbs

@@ -22,12 +22,17 @@ PORTAL_BLOCKS = {"MYNTRA": "MYNTRA", "FLIPKART": "FLIPKART", "AJIO": "AJIO B2C",
                  "NYKAA": "NYKAA", "AMAZON": "AZ/FX/FBA"}
 
 
-def portal_block(portal: str) -> str | None:
-    word = str(portal or "").strip().replace(" ", "_").split("_")[0].upper()
+def portal_block(portal: str, myntra=()) -> str | None:
+    """myntra: the blocks of Myntra accounts with their own columns (MYNTRA EXIM takes Myntra_Exim_EK)."""
+    words = str(portal or "").strip().replace(" ", "_").upper().split("_")
+    word = words[0]
+    for block in myntra:
+        if words[:len(block.split())] == block.split():
+            return block
     return PORTAL_BLOCKS.get(word) or BLOCK_ALIASES.get(word)
 
 
-def returns_by_day(rows: list[list[str]], days: list[date]) -> tuple[dict[tuple[date, str], int], list[str]]:
+def returns_by_day(rows: list[list[str]], days: list[date], myntra=()) -> tuple[dict[tuple[date, str], int], list[str]]:
     """{(day, block): returned units} for the report days from the sheet's rows (header included), and notes."""
     wanted = set(days)
     total: dict[tuple[date, str], int] = defaultdict(int)
@@ -43,7 +48,7 @@ def returns_by_day(rows: list[list[str]], days: list[date]) -> tuple[dict[tuple[
             continue
         if day not in wanted:
             continue
-        block = portal_block(row[1])
+        block = portal_block(row[1], myntra)
         if block is None:
             unknown[row[1] or "(blank)"] += 1
             continue
@@ -69,7 +74,8 @@ def otp_rows() -> list[list[str]]:
 def fill_returns(book, days: list[date], rows: list[list[str]] | None = None) -> list[str]:
     """Write the sheet's RETURN into blank RETURN cells (a number already there is kept: the owner's word wins)
     and return the notes: gaps, and cells whose number differs from the sheet."""
-    values, notes = returns_by_day(otp_rows() if rows is None else rows, days)
+    values, notes = returns_by_day(otp_rows() if rows is None else rows, days,
+                                   sorted({b for d in days for b in book.myntra_blocks(d)}))
     filled, differs, no_block = 0, [], set()
     for (day, block), value in sorted(values.items()):
         if not book.has_block(day, block):

@@ -4,7 +4,7 @@ its packing video. Only those two days are fetched on a run; earlier days stay i
   AWBs     ERP packing report (Shipping Label Print), portal MYNTRA: its "Order ID" is the
            Myntra tracking number. One parcel can have several SKU lines; it counts once, on
            the day it was first packed.
-  Channel  OMSGuru's Myntra orders (channel id -> TLPL / MMRJ / BOAT). Orders shipped by
+  Channel  OMSGuru's Myntra orders (channel id -> TLPL / MMRJ / BOAT / EXIM). Orders shipped by
            Shadowfax / Delhivery show the courier's AWB in OMSGuru, so their Myntra AWB comes
            from the label cache in the workbook, or from the shipping label. A parcel OMSGuru
            does not know counts as OTHER.
@@ -81,11 +81,11 @@ def compare(parcels: dict[str, dict], codes_of: dict[str, str], scanned: set[str
     return per_day, missing
 
 
-def run(book, today: date, codes: list[str], chans: dict[str, str]) -> dict:
-    """ERP vs VMS for the parcels packed yesterday and today: only those two days are fetched;
-    their rows in the month sheet and in ERP NO VMS are replaced, earlier days stay as they are."""
-    yesterday = today - timedelta(days=1)
-    days = [yesterday, today]
+def run(book, today: date, codes: list[str], chans: dict[str, str], first: date | None = None) -> dict:
+    """ERP vs VMS for the parcels packed yesterday and today (a back-fill: from `first`): only those days are
+    fetched; their rows in the month sheet and in ERP NO VMS are replaced, earlier days stay as they are."""
+    yesterday = min(first or today, today - timedelta(days=1))          # the first day fetched
+    days = [yesterday + timedelta(days=i) for i in range((today - yesterday).days + 1)]
     erp = Erp.from_env()
     erp.login()
     parcels = erp_parcels(erp, yesterday)
@@ -108,7 +108,7 @@ def run(book, today: date, codes: list[str], chans: dict[str, str]) -> dict:
         sheet = book.erp_month_days(year, month, every)
         sheet.update({d: v for d, v in per_day.items() if (d.year, d.month) == (year, month)})
         shown = codes + ([OTHER] if any(v[OTHER][0] for v in sheet.values()) else [])
-        upto = today if (year, month) == (today.year, today.month) else yesterday   # yesterday: last month's last day
+        upto = max(d for d in days if (d.year, d.month) == (year, month))
         book.write_erp_month(year, month, sheet, shown, upto=upto)
     book.write_erp_no_vms(yesterday, today, missing)
     unknown = sum(d[OTHER][0] for d in per_day.values())

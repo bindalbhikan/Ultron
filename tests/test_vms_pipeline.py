@@ -17,7 +17,8 @@ def test_run_saves_and_publishes_orders_with_date_slas(tmp_path, monkeypatch, sc
     day = date(2026, 11, 19)
     path = tmp_path / "vms.xlsx"
     # An existing month sheet with its three header rows and one report day.
-    write_sheets(path, {"NOV-26": (["November"], [["TLPL"], ["DATE"], [day]])})
+    write_sheets(path, {"NOV-26": (["November"] + [""] * 12, [["", "TLPL", "", "", "MMRJ", "", "", "BOAT", "", "", "TOTAL", "", ""],
+                                                         ["DATE", *["ORDER COUNT", "VMS COUNT", "%"] * 4], [day, *[""] * 12]])})
     frame = pl.DataFrame({
         "SLA Date": pl.Series([day, day], dtype=pl.Date),
         "Code": ["TLPL", "TLPL"],
@@ -27,7 +28,9 @@ def test_run_saves_and_publishes_orders_with_date_slas(tmp_path, monkeypatch, sc
     monkeypatch.setattr(P, "report_dates", lambda args: [day])
     drive = SimpleNamespace(upload=Mock())
     monkeypatch.setattr(P, "open_book", lambda args: (drive, path))
-    monkeypatch.setattr(P, "collect", lambda dates, cache: (frame, [], []))
+    monkeypatch.setattr(P, "collect", lambda dates, cache, chans: (frame, [], []))
+    monkeypatch.setattr(P.clients, "omsguru", lambda: None)
+    monkeypatch.setattr(P, "channels", lambda client: {"1": "TLPL", "2": "MMRJ", "3": "BOAT", "4": "EXIM"})
     monkeypatch.setattr(P, "output_dir", lambda bot: tmp_path)
     send, publish = Mock(), Mock()
     monkeypatch.setattr(P.telegram, "send", send)
@@ -49,12 +52,14 @@ def test_run_saves_and_publishes_orders_with_date_slas(tmp_path, monkeypatch, sc
     encoded = json.loads(json.dumps(payload, default=P.dashboard._default))
     assert encoded["no_vms"] == [{**row, "date": day.isoformat()} for row in expected]
     assert encoded["days"] == [{"date": day.isoformat(), "codes": {
-        "TLPL": [2, sum(scanned)], "MMRJ": [0, 0], "BOAT": [0, 0],
+        "TLPL": [2, sum(scanned)], "MMRJ": [0, 0], "BOAT": [0, 0], "EXIM": [0, 0],
     }}]
 
     saved = VmsWorkbook(path)
     ws = saved.wb["NOV-26"]
     assert (ws.cell(FIRST_ROW, 2).value, ws.cell(FIRST_ROW, 3).value) == (2, sum(scanned))
+    assert [ws.cell(2, c).value for c in (2, 5, 8, 11, 14)] == ["TLPL", "MMRJ", "BOAT", "EXIM", "TOTAL"]
+    assert [ws.cell(FIRST_ROW, c).value for c in (11, 13, 14, 16)] == [0, "=IFERROR(L4/K4,0)", "=B4+E4+H4+K4", "=IFERROR(O4/N4,0)"]
     rows = list(saved.wb["NO VMS"].iter_rows(min_row=2, values_only=True))
     assert [(r[0].date(), r[1], r[2], r[3]) for r in rows] == [
         (day, "TLPL", r["awb"], "NO VMS") for r in expected
@@ -85,3 +90,22 @@ def test_snapshot_of_a_missing_erp_vs_vms_sheet_is_named(tmp_path, monkeypatch):
     monkeypatch.setattr(P, "open_book", lambda args: (None, path))
     with pytest.raises(RuntimeError, match="No ERP VS VMS sheet for 11-2026"):
         P.run_snapshot(SimpleNamespace(snapshot="2026-11", erp_only=True, no_telegram=True))
+
+
+def test_a_new_myntra_account_of_omsguru_is_mapped_by_itself(monkeypatch):
+    monkeypatch.setenv("MYNTRA_CHANNELS", "1:TLPL,2:MMRJ")
+
+    def ch(i, name, login):
+        return {"id": i, "channel": name, "account": login}
+    listed = [ch("1", "MYNTRA", "a@x"), ch("2", "Myntra DressBerry CC", "b@x"), ch("3", "Myntra PPMP", "A@x"),
+              ch("4", "MYNTRA EXIM", "c@x"), ch("5", "MYNTRA EXIM TWO", "d@x"), ch("6", "Flipkart", "e@x")]
+    assert P.channels(SimpleNamespace(channels=lambda: listed)) == {"1": "TLPL", "2": "MMRJ", "4": "EXIM", "5": "5"}
+    assert P.channels(SimpleNamespace(channels=Mock(side_effect=RuntimeError("down")))) == {"1": "TLPL", "2": "MMRJ"}
+
+
+@pytest.mark.parametrize("told", [lambda p: {"totalPages": 0, "hasNext": p < 2}, lambda p: {"totalPages": 3}])
+def test_every_page_of_vms_scans_is_read(told):
+    from ultron.workings.vms.vms import VmsClient
+    vms = VmsClient("u", "p")
+    vms._scans_page = lambda start, end, page: {"list": [{"awb": f"A{page}", "linkedTrackingIds": [f"L{page}"]}], **told(page)}
+    assert vms.scanned_awbs(date(2026, 12, 1), date(2026, 12, 3)) == {"A0", "A1", "A2", "L0", "L1", "L2"}

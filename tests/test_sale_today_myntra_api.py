@@ -30,7 +30,7 @@ def test_the_api_counts_myntra_and_omsguru_adds_its_cancellations(monkeypatch):
     monkeypatch.setattr(myntra_api.MyntraApi, "for_account", classmethod(lambda cls, acc, oms=None: _Api(open_by[acc])))
     notes = []
     gross, cancel = pipeline.myntra_live(None, TODAY, UNITS, CANCEL, NAMES, notes)
-    assert (gross, cancel) == (48 + 3 + 46 + 2 + 4, 5)       # the channel with no API account counts OMSGuru's 4
+    assert gross == {"MYNTRA": 48 + 3 + 46 + 2, "MYNTRA OTHER": 4} and cancel["MYNTRA"] == 5       # the channel with no API account counts OMSGuru's 4
     assert notes == ["Myntra BINDAL EXPORTS LIMITED - Myntra Other: OMSGuru (no Seller API account)"]
 
 
@@ -42,7 +42,7 @@ def test_an_account_whose_api_fails_counts_omsguru_and_is_named(monkeypatch):
     monkeypatch.setattr(myntra_api.MyntraApi, "for_account", classmethod(for_account))
     notes = []
     gross, _ = pipeline.myntra_live(None, TODAY, UNITS, CANCEL, NAMES, notes)
-    assert gross == 48 + 3 + 48 + 4
+    assert gross == {"MYNTRA": 48 + 3 + 48, "MYNTRA OTHER": 4}
     assert any(n.startswith("Myntra DBCC: Seller API failed, OMSGuru used") for n in notes)
 
 
@@ -67,3 +67,29 @@ def test_new_oms_marketplace_is_listed_before_first_sale_and_counted_once():
     assert gross == {(day, "LIMEROAD"): 5}
     assert missing == {"unknown": 4}
     assert "limeroad" in today_report({"LIMEROAD": 5}, {}, []).lower()
+
+
+def test_a_new_myntra_account_has_its_own_columns_after_myntra(tmp_path):
+    from openpyxl import load_workbook
+    from ultron.workings.core.xlsx import write_sheets
+    from ultron.workings.sale.oms_sales import block_for, portal_of, report_blocks
+    from ultron.workings.sale.returns import portal_block
+    from ultron.workings.sale.workbook import SaleWorkbook
+    assert block_for("BINDAL EXIM - MYNTRA EXIM") == "MYNTRA EXIM" and portal_of("MYNTRA EXIM") == "MYNTRA"
+    assert {block_for(n) for n in NAMES.values()} == {"MYNTRA", "FLIPKART", "MYNTRA OTHER"}
+    assert block_for("BINDAL EXPORTS LIMITED - Myntra PPMP") == "MYNTRA"
+    assert "MYNTRA EXIM" in report_blocks({"64106": "BINDAL EXIM - MYNTRA EXIM"})
+    assert portal_block("Myntra_Exim_EK", ["MYNTRA EXIM"]) == "MYNTRA EXIM" and portal_block("Myntra_Main_TLPL_FL", ["MYNTRA EXIM"]) == "MYNTRA"
+    day, metrics = date(2026, 12, 1), ["GROSS", "RETURN", "Cancel", "NET"]
+    path = write_sheets(tmp_path / "s.xlsx", [("DEC-26", ["December"] + [""] * 12, [
+        ["", "MYNTRA", "", "", "", "SJIT", "", "", "", "Total", "", "", ""], ["", *metrics * 3],
+        [day, 215, 100, 0, "", 7, 1, 0, "", "", "", "", ""],
+        *([date(2026, 12, d), *[""] * 12] for d in range(2, 32)), ["TOTAL", *[""] * 12]])])
+    book = SaleWorkbook(path)
+    book.ensure_blocks(book.month_sheet(2026, 12), ["MYNTRA EXIM"])
+    book.write(day, "MYNTRA EXIM", "GROSS", 16)
+    book.save()
+    ws = load_workbook(path)["DEC-26"]
+    assert list(SaleWorkbook.layout(ws)[0]) == ["MYNTRA", "MYNTRA EXIM", "SJIT", "TOTAL"]
+    assert [ws.cell(4, c).value for c in (2, 3, 6, 10, 14)] == [215, 100, 16, 7, "=SUM(B4,F4,J4)"]
+    assert pipeline.in_order(["NYKAA", "MYNTRA EXIM", "LIMEROAD"])[6:] == ["MYNTRA", "MYNTRA EXIM", "SJIT", "NYKAA", "LIMEROAD"]

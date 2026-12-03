@@ -1,11 +1,12 @@
 """MYNTRA ORDER ID WISE VMS.xlsx: one sheet per month, one row per SLA date.
 
 Layout of every month sheet (kept exactly as the hand-made ones):
-  row 1  month title (merged A1:M1)
-  row 2  TLPL | MMRJ | BOAT | TOTAL  (each merged over 3 columns)
+  row 1  month title (merged over all columns)
+  row 2  TLPL | MMRJ | BOAT | EXIM | TOTAL  (each merged over 3 columns; no EXIM before NOV-26)
   row 3  DATE, then ORDER COUNT / VMS COUNT / % per group
   row 4+ one row per day of the month, then a TOTAL row with SUBTOTALs
-A new month's sheet is copied from the latest month sheet, so fonts, borders,
+The groups are found by row 2; a channel a sheet does not have yet is added before TOTAL when the
+sheet is written (EXIM, 3 Dec 2026). A new month's sheet is copied from the latest month sheet, so fonts, borders,
 widths and merges carry over. A hidden sheet keeps the order id -> Myntra AWB
 pairs read from shipping labels, so a label is decoded only once.
 """
@@ -19,10 +20,7 @@ from datetime import date
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
-CODES = ["TLPL", "MMRJ", "BOAT"]
-GROUP_COL = {"TLPL": 2, "MMRJ": 5, "BOAT": 8}  # ORDER COUNT column; VMS COUNT is the next one
 FIRST_ROW = 4
-NCOLS = 13
 AWB_SHEET = "_myntra_awb"
 NO_VMS_SHEET = "NO VMS"
 NO_VMS_HEADER = ["DATE", "CHANNEL CODE", "AWB", "REMARK"]
@@ -37,6 +35,11 @@ def erp_sheet_name(year: int, month: int) -> str:
     return f"ERP VS VMS {calendar.month_abbr[month].upper()}-{year % 100:02d}"
 
 
+def group_cols(ws) -> dict[str, int]:
+    """Channel code (and TOTAL) -> its ORDER COUNT column; VMS COUNT and % are the next two."""
+    return {str(ws.cell(2, c).value).strip().upper(): c for c in range(2, ws.max_column + 1) if ws.cell(2, c).value}
+
+
 def sheet_month(name: str) -> tuple[int, int] | None:
     m = re.fullmatch(r"([A-Za-z]+)[-_ ]?(\d{2}|\d{4})", name.strip())
     if not m or m.group(1).upper() not in MONTHS:
@@ -46,8 +49,10 @@ def sheet_month(name: str) -> tuple[int, int] | None:
 
 
 class VmsWorkbook:
-    def __init__(self, path):
+    def __init__(self, path, codes=()):
+        """codes: the Myntra accounts of this run; one a month sheet does not have yet gets its columns."""
         self.path = path
+        self.codes = list(codes)
         self.wb = load_workbook(path)
 
     # ---------------------------------------------------------------- awb cache
@@ -73,8 +78,38 @@ class VmsWorkbook:
     def month_sheet(self, year: int, month: int):
         for ws in self.wb.worksheets:
             if sheet_month(ws.title) == (year, month):
-                return ws
-        return self._new_month_sheet(year, month)
+                break
+        else:
+            ws = self._new_month_sheet(year, month)
+        for code in self.codes:
+            if code not in group_cols(ws):
+                self._add_group(ws, code)
+        return ws
+
+    def _add_group(self, ws, code: str) -> None:
+        """Three columns for a new channel before TOTAL, looking like the channel before it."""
+        at = group_cols(ws)["TOTAL"]
+        last = ws.max_row
+        for merged in [m for m in ws.merged_cells.ranges if m.max_col >= at]:
+            ws.unmerge_cells(str(merged))
+        for r in range(1, last + 1):
+            for c in range(at + 2, at - 1, -1):
+                old, new = ws.cell(r, c), ws.cell(r, c + 3)
+                new.value, new._style = old.value, copy.copy(old._style)
+                old.value, old._style = ws.cell(3, c - 3).value if r == 3 else None, copy.copy(ws.cell(r, c - 3)._style)
+        for c in range(at + 2, at - 1, -1):
+            width = ws.column_dimensions[get_column_letter(c)].width
+            ws.column_dimensions[get_column_letter(c + 3)].width = width
+            ws.column_dimensions[get_column_letter(c)].width = ws.column_dimensions[get_column_letter(c - 3)].width
+        ws.cell(2, at).value = code
+        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=at + 5)
+        for c in (at, at + 3):
+            ws.merge_cells(start_row=2, start_column=c, end_row=2, end_column=c + 2)
+        for r in range(FIRST_ROW, last + 1):
+            if isinstance(_as_date(ws.cell(r, 1).value), date):
+                self._write_formulas(ws, r)
+            elif str(ws.cell(r, 1).value or "").strip().upper() == "TOTAL":
+                self._write_totals(ws, r)
 
     def _template(self):
         months = [(sheet_month(ws.title), ws) for ws in self.wb.worksheets if sheet_month(ws.title)]
@@ -86,8 +121,9 @@ class VmsWorkbook:
         tpl = self._template()
         total_row = next(r for r in range(FIRST_ROW, tpl.max_row + 1)
                          if str(tpl.cell(r, 1).value or "").strip().upper() == "TOTAL")
-        day_style = [copy.copy(tpl.cell(FIRST_ROW, c)._style) for c in range(1, NCOLS + 1)]
-        total_style = [copy.copy(tpl.cell(total_row, c)._style) for c in range(1, NCOLS + 1)]
+        ncols = group_cols(tpl)["TOTAL"] + 2
+        day_style = [copy.copy(tpl.cell(FIRST_ROW, c)._style) for c in range(1, ncols + 1)]
+        total_style = [copy.copy(tpl.cell(total_row, c)._style) for c in range(1, ncols + 1)]
         height = tpl.row_dimensions[FIRST_ROW].height
 
         ws = self.wb.copy_worksheet(tpl)
@@ -102,30 +138,33 @@ class VmsWorkbook:
             r = FIRST_ROW + i
             self._write_formulas(ws, r)
             ws.cell(r, 1).value = date(year, month, i + 1)
-            for c in range(1, NCOLS + 1):
+            for c in range(1, ncols + 1):
                 ws.cell(r, c)._style = copy.copy(day_style[c - 1])
             ws.row_dimensions[r].height = height
         last = FIRST_ROW + days - 1
         t = last + 1
         ws.cell(t, 1).value = "TOTAL"
-        for c in (2, 3, 5, 6, 8, 9, 11, 12):
-            col = get_column_letter(c)
-            ws.cell(t, c).value = f"=SUBTOTAL(9,{col}{FIRST_ROW}:{col}{last})"
-        for v, o in ((4, 2), (7, 5), (10, 8), (13, 11)):
-            a, b = get_column_letter(o + 1), get_column_letter(o)
-            ws.cell(t, v).value = f"=IFERROR({a}{t}/{b}{t},0)"
-        for c in range(1, NCOLS + 1):
+        self._write_totals(ws, t)
+        for c in range(1, ncols + 1):
             ws.cell(t, c)._style = copy.copy(total_style[c - 1])
         return ws
 
     @staticmethod
     def _write_formulas(ws, r: int) -> None:
-        ws.cell(r, 4).value = f"=IFERROR(C{r}/B{r},0)"
-        ws.cell(r, 7).value = f"=IFERROR(F{r}/E{r},0)"
-        ws.cell(r, 10).value = f"=IFERROR(I{r}/H{r},0)"
-        ws.cell(r, 11).value = f"=B{r}+E{r}+H{r}"
-        ws.cell(r, 12).value = f"=C{r}+F{r}+I{r}"
-        ws.cell(r, 13).value = f"=IFERROR(L{r}/K{r},0)"
+        cols = group_cols(ws)
+        total = cols.pop("TOTAL")
+        for k in (0, 1):
+            ws.cell(r, total + k).value = "=" + "+".join(f"{get_column_letter(c + k)}{r}" for c in cols.values())
+        for c in (*cols.values(), total):
+            ws.cell(r, c + 2).value = f"=IFERROR({get_column_letter(c + 1)}{r}/{get_column_letter(c)}{r},0)"
+
+    @staticmethod
+    def _write_totals(ws, t: int) -> None:
+        for c in group_cols(ws).values():
+            a, b = get_column_letter(c), get_column_letter(c + 1)
+            ws.cell(t, c).value = f"=SUBTOTAL(9,{a}{FIRST_ROW}:{a}{t - 1})"
+            ws.cell(t, c + 1).value = f"=SUBTOTAL(9,{b}{FIRST_ROW}:{b}{t - 1})"
+            ws.cell(t, c + 2).value = f"=IFERROR({b}{t}/{a}{t},0)"
 
     def write_day(self, day: date, counts: dict[str, tuple[int, int]]) -> None:
         """counts: code -> (order count, vms count) for one SLA date."""
@@ -138,10 +177,11 @@ class VmsWorkbook:
                 break
         if row is None:
             raise RuntimeError(f"No row for {day} in sheet {ws.title}")
-        for code in CODES:
+        cols = group_cols(ws)
+        for code in self.codes:
             orders, vms = counts.get(code, (0, 0))
-            ws.cell(row, GROUP_COL[code]).value = int(orders)
-            ws.cell(row, GROUP_COL[code] + 1).value = int(vms)
+            ws.cell(row, cols[code]).value = int(orders)
+            ws.cell(row, cols[code] + 1).value = int(vms)
         self._write_formulas(ws, row)
 
     # ---------------------------------------------------------------- NO VMS sheet
@@ -291,13 +331,14 @@ class VmsWorkbook:
         """[{date, codes: {code: [orders, vms]}}] for every filled day of a month sheet."""
         ws = next((w for w in self.wb.worksheets if sheet_month(w.title) == (year, month)), None)
         out = []
+        cols = group_cols(ws) if ws is not None else {}
         for r in range(FIRST_ROW, (ws.max_row + 1) if ws is not None else FIRST_ROW):
             v = ws.cell(r, 1).value
             d = v.date() if hasattr(v, "date") else v
             if not isinstance(d, date):
                 continue
-            codes = {c: [_as_int(ws.cell(r, GROUP_COL[c]).value), _as_int(ws.cell(r, GROUP_COL[c] + 1).value)]
-                     for c in CODES}
+            codes = {c: ([_as_int(ws.cell(r, cols[c]).value), _as_int(ws.cell(r, cols[c] + 1).value)]
+                         if c in cols else [0, 0]) for c in self.codes}
             if any(o for o, _ in codes.values()):
                 out.append({"date": d, "codes": codes})
         return out
@@ -305,15 +346,16 @@ class VmsWorkbook:
     def month_totals(self, upto: date) -> dict[str, tuple[int, int]]:
         """Month-to-date (order count, vms count) per code, summed from the month sheet."""
         ws = self.month_sheet(upto.year, upto.month)
-        out = {c: [0, 0] for c in CODES}
+        out = {c: [0, 0] for c in self.codes}
+        cols = group_cols(ws)
         for r in range(FIRST_ROW, ws.max_row + 1):
             v = ws.cell(r, 1).value
             d = v.date() if hasattr(v, "date") else v
             if not isinstance(d, date) or d > upto:
                 continue
-            for c in CODES:
-                out[c][0] += _as_int(ws.cell(r, GROUP_COL[c]).value)
-                out[c][1] += _as_int(ws.cell(r, GROUP_COL[c] + 1).value)
+            for c in self.codes:
+                out[c][0] += _as_int(ws.cell(r, cols[c]).value)
+                out[c][1] += _as_int(ws.cell(r, cols[c] + 1).value)
         return {c: tuple(v) for c, v in out.items()}
 
     def save(self, path=None) -> None:

@@ -10,6 +10,9 @@ the SJIT orders come from the 30-day order report the 9:30 AM `myntra-reports` r
 (blocks per channel, rows GROSS / RETURN / Cancel / NET per day), Telegram day + month table.
 
 **Sources**
+* **A new Myntra account has its own block** right after MYNTRA (owner, 3 Dec 2026): `MYNTRA EXIM`, GROSS from its OMSGuru channel, RETURN from
+  the OTP sheet's `Myntra_Exim...` rows. MYNTRA = MAIN, PPMP, DBCC, FMCC (`MYNTRA_TOGETHER` in `oms_sales.py`); any other Myntra channel
+  gets its block by itself. Up to Nov 2026 EXIM is inside MYNTRA. The monthly portal sale report keeps all Myntra accounts together.
 * New marketplaces in the OMSGuru channel list get their own GROSS, RETURN, Cancel and NET columns before Total, even with no orders yet. Existing marketplace groupings and the Snapdeal exclusion still apply.
 * OMSGuru: GROSS per channel by order date (required: no orders at all = workbook untouched).
 * Flipkart FBF: GROSS + cancel from Seller Hub metrics on Flipkart's own warehouses.

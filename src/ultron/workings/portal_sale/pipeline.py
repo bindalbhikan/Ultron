@@ -33,7 +33,7 @@ from ..core.app import run_bot
 from ..core.config import env, num, output_dir
 from ..core.drive import API, DriveFile, DriveFolder
 from ..core.files import replace_atomically
-from ..sale.oms_sales import block_for
+from ..sale.oms_sales import block_for, portal_of
 from ..sale.workbook import SaleWorkbook
 from . import numbers as n
 from ..core import clients
@@ -235,13 +235,13 @@ def oms_source(days: list[date]) -> Numbers:
     out = Numbers()
     client = clients.omsguru(warehouse=True)
     names = channel_names(client)
-    wanted = [cid for cid, name in names.items() if block_for(name) in OMS_BLOCKS]
+    wanted = [cid for cid, name in names.items() if portal_of(block_for(name)) in OMS_BLOCKS]
     keep = set(days)
     for first, last in month_chunks(min(days), max(days)):
         for line in order_lines_range(client, first, last, wanted):
             if line["day"] not in keep:
                 continue
-            block = block_for(names.get(line["channel"], ""))
+            block = portal_of(block_for(names.get(line["channel"], "")))     # Myntra's portal reports: all accounts together
             if block not in OMS_BLOCKS:
                 continue
             out.values["GROSS"][(line["day"], block)] += line["qty"]

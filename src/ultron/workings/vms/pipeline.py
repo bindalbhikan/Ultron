@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 import tempfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -21,17 +22,33 @@ from ..core.drive import DriveFile
 from ..core.files import replace_atomically
 from .myntra import MYNTRA_AWB, list_rows, myntra_awbs
 from .vms import VmsClient
-from .workbook import CODES, VmsWorkbook, erp_sheet_name, sheet_month
+from .workbook import VmsWorkbook, erp_sheet_name, sheet_month
 from ..core import clients
 
 BOOK_NAME = "MYNTRA ORDER ID WISE VMS.xlsx"
 log = logging.getLogger("bindal.vms")
 
 
-def channels() -> dict[str, str]:
-    """OMSGuru channel id -> report code."""
-    pairs = [p.split(":") for p in env("MYNTRA_CHANNELS", "45111:TLPL,47460:MMRJ,49234:BOAT").split(",") if ":" in p]
-    return {k.strip(): v.strip() for k, v in pairs}
+def channels(client) -> dict[str, str]:
+    """OMSGuru channel id -> report code: MYNTRA_CHANNELS, and every other active Myntra channel of OMSGuru with a login
+    of its own (a new account, owner 3 Dec 2026) under its name there: MYNTRA EXIM -> EXIM. One with the login of a
+    channel already here (Myntra PPMP, MAIN's) is no new account."""
+    pairs = [p.split(":") for p in env("MYNTRA_CHANNELS", "45111:TLPL,47460:MMRJ,49234:BOAT,64106:EXIM").split(",") if ":" in p]
+    out = {k.strip(): v.strip() for k, v in pairs}
+    try:
+        listed = client.channels()
+    except Exception as exc:  # noqa: BLE001 - the known accounts still count; a new one's parcels show as OTHER
+        log.warning("OMSGuru channel list not read, only MYNTRA_CHANNELS used: %s", exc)
+        return out
+    logins = {c["account"].casefold() for c in listed if c["id"] in out and c["account"]}
+    for c in listed:
+        name = c["channel"].upper()
+        if "MYNTRA" not in name or c["id"] in out or c["account"].casefold() in logins:
+            continue
+        code = next(iter(re.findall(r"[A-Z0-9]+", name.replace("MYNTRA", " "))), "")[:5]
+        out[c["id"]] = code if code and code not in (*out.values(), "OTHER", "TOTAL") else c["id"]
+        log.info("New Myntra account in OMSGuru: channel %s = %s", c["id"], out[c["id"]])
+    return out
 
 
 def report_dates(args) -> list[date]:
@@ -46,9 +63,8 @@ def report_dates(args) -> list[date]:
 
 # ------------------------------------------------------------------ data
 
-def collect(dates: list[date], awb_cache: dict[str, str]):
+def collect(dates: list[date], awb_cache: dict[str, str], chans: dict[str, str]):
     """Per-order frame for the report dates, plus new order -> Myntra AWB pairs and warnings."""
-    chans = channels()
     if not chans:
         raise RuntimeError("MYNTRA_CHANNELS has no channel id:code pairs")
     lookback = num("SLA_LOOKBACK_DAYS", 10)
@@ -79,10 +95,10 @@ def collect(dates: list[date], awb_cache: dict[str, str]):
     return df, new_pairs, errors
 
 
-def day_counts(df: "pl.DataFrame", day: date) -> dict[str, tuple[int, int]]:
+def day_counts(df: "pl.DataFrame", day: date, codes: list[str]) -> dict[str, tuple[int, int]]:
     part = df.filter(pl.col("SLA Date") == day)
     return {c: (part.filter(pl.col("Code") == c).height, part.filter((pl.col("Code") == c) & pl.col("In VMS")).height)
-            for c in CODES}
+            for c in codes}
 
 
 # ------------------------------------------------------------------ telegram
@@ -91,8 +107,7 @@ def _table(counts: dict[str, tuple[int, int]]) -> str:
     """Code | Orders | VMS | %, 24 characters wide (fits a phone)."""
     lines = [f"{'Code':<5} {'Order':>5} {'VMS':>5} {'%':>6}"]
     to = tv = 0
-    for c in CODES:
-        o, v = counts.get(c, (0, 0))
+    for c, (o, v) in counts.items():
         to, tv = to + o, tv + v
         lines.append(f"{c:<5} {o:>5} {v:>5} {(v / o * 100 if o else 0):>5.1f}%")
     lines.append(f"{'Total':<5} {to:>5} {tv:>5} {(tv / to * 100 if to else 0):>5.1f}%")
@@ -164,7 +179,7 @@ def _erp_table(codes: list[str], counts: dict) -> str:
 def erp_text(e: dict) -> str:
     """ERP vs VMS for Telegram: parcels packed yesterday and today, 24 characters wide, fits a phone."""
     out = ["🏭 <b>ERP vs VMS</b>", "<i>parcels packed in the ERP, with a VMS video</i>"]
-    for r, label in zip(e["days"], ("Yesterday", "Today")):
+    for r, label in zip(e["days"][-2:], ("Yesterday", "Today")):
         out += ["", f"<b>📅 {label} · {r['date']:%d %b}</b>", _erp_table(e["codes"], r["codes"])]
     notes = []
     if e["missing"]:
@@ -176,11 +191,11 @@ def erp_text(e: dict) -> str:
     return "\n".join(out)
 
 
-def run_erp(book) -> tuple[dict | None, str]:
-    """ERP vs VMS for yesterday and today; a failure is reported, it never stops the VMS report."""
+def run_erp(book, chans: dict[str, str], first: date | None = None) -> tuple[dict | None, str]:
+    """ERP vs VMS for yesterday and today (from `first` on a back-fill); a failure is reported, it never stops the VMS report."""
     from . import erp_vms
     try:
-        return erp_vms.run(book, date.today(), CODES, channels()), ""
+        return erp_vms.run(book, date.today(), book.codes, chans, first), ""
     except Exception as exc:  # noqa: BLE001
         log.error("ERP vs VMS failed: %s", exc, exc_info=True)
         return None, str(exc)
@@ -191,7 +206,9 @@ def run(args) -> int:
         return run_snapshot(args)
     dates = report_dates(args)
     drive, book_path = open_book(args)
-    book = VmsWorkbook(book_path)
+    chans = channels(clients.omsguru())
+    codes = list(dict.fromkeys(chans.values()))
+    book = VmsWorkbook(book_path, codes)
 
     errors: list[str] = []
     missing = None
@@ -200,7 +217,7 @@ def run(args) -> int:
     if not args.erp_only:
         # ERP vs VMS needs no SLA date: this part failing must not stop it (it is reported at the end).
         try:
-            df, new_pairs, errors = collect(dates, book.awb_cache())
+            df, new_pairs, errors = collect(dates, book.awb_cache(), chans)
             if df.height == 0:
                 # Never overwrite the sheet with zeros: no Myntra order at all means a listing problem.
                 raise RuntimeError(f"No Myntra orders found for SLA {dates[0]} - {dates[-1]}; month sheet left unchanged")
@@ -209,7 +226,7 @@ def run(args) -> int:
             sla_error = str(exc)
     sla_ok = not args.erp_only and not sla_error
     if sla_ok:
-        per_day = {d: day_counts(df, d) for d in dates}
+        per_day = {d: day_counts(df, d, codes) for d in dates}
         if not args.only_no_vms:
             for d, counts in per_day.items():
                 book.write_day(d, counts)
@@ -219,7 +236,7 @@ def run(args) -> int:
         log.info("NO VMS: %d orders on %d SLA date(s)", missing.height, len(dates))
         book.save_awb_cache(new_pairs)
 
-    erp, erp_error = (None, "") if args.no_erp else run_erp(book)
+    erp, erp_error = (None, "") if args.no_erp else run_erp(book, chans, dates[0] if args.from_date else None)
     if args.erp_only and erp is None:
         raise RuntimeError(f"ERP vs VMS failed: {erp_error}")
     if sla_error and erp is None:   # nothing new to save or send
@@ -239,7 +256,7 @@ def run(args) -> int:
     if sla_error:
         parts.append(f"📹 <b>Myntra VMS by SLA date</b>\n\n⚠️ Not updated: <code>{telegram.esc(sla_error[:300])}</code>")
     if sla_ok:
-        month = VmsWorkbook(book_path).month_totals(dates[-1])
+        month = VmsWorkbook(book_path, codes).month_totals(dates[-1])
         text = telegram_report({d: per_day[d] for d in dates[-2:]}, month, dates[-1])
         if errors:
             text += ("\n\n⚠️ <b>Notes</b>\n"
@@ -253,10 +270,10 @@ def run(args) -> int:
         print(text) if args.no_telegram else telegram.send(text)
 
     if sla_ok:
-        saved, last = VmsWorkbook(book_path), dates[-1]
+        saved, last = VmsWorkbook(book_path, codes), dates[-1]
         prev = (last.replace(day=1) - timedelta(days=1))
         dashboard.publish("vms", {
-            "day": last, "codes": CODES,
+            "day": last, "codes": codes,
             "days": saved.month_days(prev.year, prev.month) + saved.month_days(last.year, last.month),
             "no_vms": [{"date": t, "code": c, "awb": a} for t, c, a in
                        zip(missing["SLA Date"], missing["Code"], missing["Myntra AWB"])][-400:],

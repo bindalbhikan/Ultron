@@ -24,7 +24,7 @@ from ..core.app import run_bot
 from ..core.config import ROOT, csv_list, env, num, output_dir
 from ..core.drive import DriveFile
 from ..core.files import replace_atomically
-from .oms_sales import OMS_BLOCKS, blocks_of, gross_by_day, report_blocks
+from .oms_sales import OMS_BLOCKS, block_for, blocks_of, gross_by_day, report_blocks
 from .returns import fill_returns
 from .workbook import SaleWorkbook
 from ..core import clients
@@ -35,6 +35,13 @@ TODAY_ORDER = [b for b in REPORT_ORDER if b != "SJIT"]  # the SJIT report has no
 SHORT = {"AZ/FX/FBA": "Amazon", "COCOBLU": "Cocoblu", "AJIO B2C": "Ajio", "FBF": "FBF", "SJIT": "SJIT",
          "LIMEROAD": "LimeRoad"}
 log = logging.getLogger("bindal.sale")
+
+
+def in_order(blocks, order=REPORT_ORDER) -> list[str]:
+    """The report's order; a Myntra account's own block right after MYNTRA, other new ones at the end."""
+    new = [b for b in dict.fromkeys(blocks) if b not in REPORT_ORDER]
+    at = order.index("MYNTRA") + 1
+    return [*order[:at], *(b for b in new if b.startswith("MYNTRA ")), *order[at:], *(b for b in new if not b.startswith("MYNTRA "))]
 
 
 def report_days(args) -> list[date]:
@@ -191,16 +198,16 @@ def _notes(notes: list[str]) -> list[str]:
 
 
 def _sale_table(rows: list[tuple[str, int, int | None]]) -> str:
-    """Channel | Gross | Cancel, 22 characters wide (fits a phone)."""
-    lines = [f"{'Channel':<10}{'Gross':>6}{'Cncl':>6}"]
-    lines += [f"{name[:10]:<10}{g:>6}{(c if c else '-'):>6}" for name, g, c in rows]
-    lines.append(f"{'Total':<10}{sum(g for _, g, _ in rows if isinstance(g, int)):>6}")
+    """Channel | Gross | Cancel, 23 characters wide (fits a phone)."""
+    lines = [f"{'Channel':<11}{'Gross':>6}{'Cncl':>6}"]
+    lines += [f"{name[:11]:<11}{g:>6}{(c if c else '-'):>6}" for name, g, c in rows]
+    lines.append(f"{'Total':<11}{sum(g for _, g, _ in rows if isinstance(g, int)):>6}")
     return "<pre>" + telegram.esc("\n".join(lines)) + "</pre>"
 
 
 def telegram_report(book: SaleWorkbook, day: date, notes: list[str]) -> str:
     month = book.month_gross(day)
-    order = [*REPORT_ORDER, *(b for b in month if b not in REPORT_ORDER and b != "SNAPDEAL")]
+    order = in_order(b for b in month if b != "SNAPDEAL")
     rows = [(SHORT.get(b, b.title()), book.read(day, b, "GROSS") if b != "SJIT" or book.known(day, b, "GROSS") else "-",
              book.read(day, b, "CANCEL")) for b in order]
     mrows = [(SHORT.get(b, b.title()), month.get(b, 0), None) for b in order]
@@ -217,7 +224,7 @@ def telegram_report(book: SaleWorkbook, day: date, notes: list[str]) -> str:
 
 
 def today_report(counts: dict[str, int], cancels: dict[str, int], notes: list[str]) -> str:
-    rows = [(SHORT.get(b, b.title()), counts.get(b, 0), cancels.get(b)) for b in dict.fromkeys([*TODAY_ORDER, *counts])]
+    rows = [(SHORT.get(b, b.title()), counts.get(b, 0), cancels.get(b)) for b in in_order(counts, TODAY_ORDER)]
     return "\n".join([
         f"📊 <b>Today's Sale · {datetime.now():%d %b, %I:%M %p}</b>",
         "<i>so far today, by order time</i>",
@@ -233,10 +240,9 @@ def dashboard_data(book: SaleWorkbook, day: date, notes: list[str]) -> dict:
     prev = (first - timedelta(days=1)).replace(day=1)
     days = []
     sheets = dict(book._month_sheets())
-    orders = {key: list(dict.fromkeys([*REPORT_ORDER, *(b for b in book.layout(ws)[0]
-                                                        if b not in {"TOTAL", "SNAPDEAL"})]))
+    orders = {key: in_order(b for b in book.layout(ws)[0] if b not in {"TOTAL", "SNAPDEAL"})
               for key, ws in sheets.items() if key in {(prev.year, prev.month), (day.year, day.month)}}
-    channels = list(dict.fromkeys([*REPORT_ORDER, *(b for order in orders.values() for b in order)]))
+    channels = in_order(b for order in orders.values() for b in order)
     for d in (prev + timedelta(days=i) for i in range((day - prev).days + 1)):
         order = orders.get((d.year, d.month))
         if not order:
@@ -251,22 +257,24 @@ def dashboard_data(book: SaleWorkbook, day: date, notes: list[str]) -> dict:
 
 
 def myntra_live(client, today: date, units: Counter, cancel: Counter, names: dict[str, str],
-                notes: list[str]) -> tuple[int, int]:
-    """MYNTRA so far today: (GROSS, Cancel). The Seller API is the main source (owner, 23 Nov 2026): its open lines
+                notes: list[str]) -> tuple[Counter, Counter]:
+    """MYNTRA so far today per block (a new account has its own): (GROSS, Cancel). The Seller API is the main source (owner, 23 Nov 2026): its open lines
     created today, live, per account, plus OMSGuru's cancelled units (the API holds no cancelled order; GROSS keeps
     cancellations, as always). An account whose API call fails, and a Myntra channel with no account in the API,
     count OMSGuru's GROSS (named). The API and OMSGuru agreed line for line on 23 Nov (open = GROSS - cancelled)."""
     from ..portals.myntra_api import MyntraApi, channels
     account_of = {cid: acc for acc, cid in channels().items()}
-    gross = canc = 0
+    gross: Counter = Counter()
+    canc: Counter = Counter()
     for (day, chid), qty in units.items():
         if day != today or "myntra" not in names.get(chid, "").casefold():
             continue
         cancelled = cancel[(day, chid)]
-        canc += cancelled
+        block = block_for(names[chid])
+        canc[block] += cancelled
         acc = account_of.get(chid)
         if not acc:
-            gross += qty
+            gross[block] += qty
             notes.append(f"Myntra {names.get(chid, chid)}: OMSGuru (no Seller API account)")
             continue
         try:
@@ -274,12 +282,12 @@ def myntra_live(client, today: date, units: Counter, cancel: Counter, names: dic
             open_units = sum(int(x["quantity"] or 1) for x in lines if x["createdOn"] and x["createdOn"].date() == today)
         except Exception as exc:  # noqa: BLE001 - the backup still counts
             log.warning("Myntra %s Seller API failed, OMSGuru used: %s", acc, exc)
-            gross += qty
+            gross[block] += qty
             notes.append(f"Myntra {acc}: Seller API failed, OMSGuru used ({str(exc)[:60]})")
             continue
         if open_units != qty - cancelled:
             notes.append(f"Myntra {acc}: Seller API {open_units} open, OMSGuru {qty - cancelled} (live orders since)")
-        gross += open_units + cancelled
+        gross[block] += open_units + cancelled
     return gross, canc
 
 
@@ -294,7 +302,9 @@ def run_today(args) -> int:
     counts = {b: gross[(today, b)] for b in report_blocks(names)}
     cancels: dict[str, int] = {}
     try:
-        counts["MYNTRA"], cancels["MYNTRA"] = myntra_live(client, today, units, cancel, names, notes)
+        live, live_cancel = myntra_live(client, today, units, cancel, names, notes)
+        for block in [b for b in counts if b.startswith("MYNTRA")]:
+            counts[block], cancels[block] = live[block], live_cancel[block]
     except Exception as exc:  # noqa: BLE001 - OMSGuru's MYNTRA stays
         log.warning("Myntra live count failed, OMSGuru kept: %s", exc)
         notes.append(f"Myntra live count failed, OMSGuru used ({str(exc)[:60]})")
@@ -309,7 +319,7 @@ def run_today(args) -> int:
     log.info("Today's GROSS: %s", counts)
     text = today_report(counts, cancels, notes)
     print(text) if args.no_telegram else telegram.send(text)
-    order = list(dict.fromkeys([*TODAY_ORDER, *counts]))
+    order = in_order(counts, TODAY_ORDER)
     dashboard.publish("sale_today", {"at": datetime.now(), "notes": notes,
                                      "gross": {SHORT.get(b, b.title()): counts.get(b, 0) for b in order},
                                      "cancel": {SHORT.get(b, b.title()): cancels.get(b, 0) for b in order}})

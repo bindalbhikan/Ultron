@@ -26,6 +26,9 @@ CHANNEL_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("nykaa",), "NYKAA"),
     (("snapdeal",), IGNORE),
 )
+# The Myntra channels of the MYNTRA block. Any other one is a new account with a block of its own, "MYNTRA EXIM"
+# (owner, 3 Dec 2026).
+MYNTRA_TOGETHER = {"myntra", "myntra ppmp", "myntra dressberry cc", "myntra fashfun murcia cc"}
 OMS_BLOCKS = sorted({block for _, block in CHANNEL_RULES} - {IGNORE})
 
 
@@ -35,12 +38,17 @@ def block_for(channel_name: str) -> str | None:
     name = label.casefold()
     for keywords, block in CHANNEL_RULES:
         if any(k in name for k in keywords):
-            return block
+            return label if block == "MYNTRA" and name.startswith("myntra ") and name not in MYNTRA_TOGETHER else block
     if label in {"", "-"}:
         return None
     if label in {"TOTAL", "SJIT", "FBF", "AZ/FX/FBA", "AMAZON/FLEX/FBA"} or label.startswith("="):
         return f"OMS {label}"
     return label
+
+
+def portal_of(block: str | None) -> str | None:
+    """MYNTRA for every Myntra account's block, else the block."""
+    return "MYNTRA" if block and block.startswith("MYNTRA ") else block
 
 
 def report_blocks(names: dict[str, str]) -> list[str]:

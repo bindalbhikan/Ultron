@@ -7,8 +7,14 @@
 * Per SLA date and Myntra channel (`MYNTRA_CHANNELS`): ORDER COUNT = orders with an AWB, VMS COUNT =
   those whose Myntra AWB has a packing scan in VMS (`fkvms.synlabs.io`). For Shadowfax / Delhivery
   orders OMSGuru shows the courier AWB; the Myntra number is decoded from the shipping label barcode.
+* **A new Myntra account maps itself** (owner, 3 Dec 2026; `channels` in `pipeline.py`): an active Myntra channel of OMSGuru with a login of
+  its own gets its code from its name there (MYNTRA EXIM -> EXIM) and its columns before TOTAL in the month sheet; `MYNTRA_CHANNELS`
+  only names the known ones. EXIM (64106) was counted as OTHER in ERP vs VMS, and not at all by SLA date, until then.
+* **VMS scans are read to the last page** (`hasNext`): VMS sends `totalPages` 0 since Nov 2026 and only the newest 500 scans were
+  read, so older packed orders showed as NO VMS. `/vms FROM TO` back-fills both parts (ERP vs VMS from FROM to today); November and
+  December 2026 were written again on 3 Dec.
 * **ERP vs VMS**: parcels packed in the ERP (report 62, portal MYNTRA: its Order ID is the Myntra
-  tracking number) yesterday and today, with / without a VMS scan, per channel: sheets
+  tracking number) yesterday and today (a back-fill: from its first day), with / without a VMS scan, per channel: sheets
   `ERP VS VMS MON-YY` and `ERP NO VMS` (who packed it). Only those two days are replaced. It uses no
   SLA date. The two parts do not stop each other: if the ERP part fails the VMS report still goes out
   with a note; if the SLA-date part fails, ERP vs VMS still goes out with a note, the month sheet stays

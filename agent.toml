@@ -35,13 +35,14 @@ order = ["anthropic", "openai", "google", "nvidia", "groq", "cloudflare"]
 
 [channels]
 # OMSGuru channel names as this seller calls them
-strip_prefix = ["BINDAL EXPORTS LIMITED - "]
+strip_prefix = ["BINDAL EXPORTS LIMITED - ", "BINDAL EXIM - "]
 
 [channels.names]
 "MYNTRA" = "Myntra MAIN"
 "Myntra PPMP" = "Myntra PPMP"
 "Myntra DressBerry CC" = "Myntra DBCC"
 "Myntra Fashfun Murcia CC" = "Myntra FMCC"
+"MYNTRA EXIM" = "Myntra EXIM"
 "Ajio Api" = "Ajio"
 "Ajio" = "Ajio"
 "Nykaa Fashion" = "Nykaa"

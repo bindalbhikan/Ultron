@@ -185,12 +185,17 @@ class SaleWorkbook:
         layout, _, _ = self.layout(self.month_sheet(day.year, day.month))
         return block in layout
 
+    def myntra_blocks(self, day: date) -> list[str]:
+        """The blocks of Myntra accounts with their own columns, "MYNTRA EXIM"."""
+        return [b for b in self.layout(self.month_sheet(day.year, day.month))[0] if b.startswith("MYNTRA ")]
+
     def ensure_blocks(self, ws, blocks) -> None:
         layout, _, _ = self.layout(ws)
         for block in blocks:
             if block in layout:
                 continue
-            after = next(key for key in reversed(layout) if key != "TOTAL")
+            after = next((key for key in reversed(layout) if block.startswith("MYNTRA ") and key.startswith("MYNTRA")),
+                         next(key for key in reversed(layout) if key != "TOTAL"))
             self.move_blocks(ws, block, after)
             layout, _, _ = self.layout(ws)
 
