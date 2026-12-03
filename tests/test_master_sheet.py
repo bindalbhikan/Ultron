@@ -267,14 +267,23 @@ def test_a_row_without_a_sku_takes_omsgurus():
 def _status_file(path, active, inactive=(), permanent=(), fabric=(("A-1", "D-1"),)):
     from ultron.workings.core.xlsx import write_sheets
     tabs = {"ACTIVE": active, "INACTIVE": inactive, "PERMANENT INACTIVE": permanent}
+    similar = [["N-1", "N-1-L", "M-1", "M-1-L", "L", "S,M,L"], ["N-2", "N-2-L", "#N/A", "", "L", ""]]
     return write_sheets(path, [*((n, ["SKU", "STATUS"], [[s, n] for s in v]) for n, v in tabs.items()),
+                               ("SIMILER", ["NEW STYLE", "NEW SKU", "MASTER STYLE", "MASTER SKU", "SIZE", "SIZE"], similar),
                                ("FABRIC CODE", ["SKU", "FABRCI CODE", "STATUS"], [[*r, "#N/A"] for r in fabric])])
 
 
 def test_status_and_fabric_code_come_from_the_google_sheet(tmp_path):
     from ultron.workings.master_sheet import status_sheet as F
     path = _status_file(tmp_path / "s.xlsx", ["a-1 ", "B-1"], ["C-1", "B-1"], ["M-1"], [("A-1", "D-1"), ("B-1", "#N/A"), ("C-1", "D-3")])
-    fabric, status, twice = F.parse(path)
+    fabric, status, twice, similar, skipped = F.parse(path)
+    assert skipped == 1 and similar[1] == [["N-1", "N-1-L", "M-1", "M-1-L", "L", "S,M,L"]]
+    own = [("FABRIC CODE", [], [], []), ("MASTER SKU", ["OLD"], [["x"]], [((1, 0), (2, 0))]), ("LAUNCH", [], [], [])]
+    made = F.master_sku_sheet(own, similar)
+    assert [s[0] for s in made] == ["FABRIC CODE", "MASTER SKU", "LAUNCH"] and made[1] == ("MASTER SKU", *similar, [])
+    notes: list = []
+    P.supporting_files(made[1:2], tmp_path, notes)
+    assert L.FinalSkus(tmp_path / "Final Sku Sheet.xlsx").lookup("N-1", "N-1-L") == ("M-1-L", "M-1")
     assert fabric == {"A-1": "D-1", "C-1": "D-3"} and twice == ["B-1"]
     assert status == {"A-1": "ACTIVE", "B-1": "ACTIVE", "C-1": "INACTIVE", "M-1": "PERMANENT INACTIVE"}
 
@@ -310,7 +319,7 @@ def test_the_last_copy_is_used_when_google_is_down(tmp_path, monkeypatch):
     monkeypatch.setenv("STATUS_SHEET_ID", "x")
     monkeypatch.setattr(drive.DriveFile, "export_xlsx", down)
     notes: list = []
-    assert F.read(tmp_path, Folder(), notes, True) == ({"A-1": "D-1"}, {"A-1": "ACTIVE"}) and "last copy" in notes[0]
+    assert F.read(tmp_path, Folder(), notes, True)[:2] == ({"A-1": "D-1"}, {"A-1": "ACTIVE"}) and "last copy" in notes[0]
     now = datetime(2026, 12, 3, 12, tzinfo=timezone.utc)
     assert F.being_edited((1, 1600), (1206, 1600), "2026-12-03T11:30:00.000Z", now)
     assert not F.being_edited((262, 1600), (1206, 1600), "2026-12-03T10:30:00.000Z", now)       # left so: meant

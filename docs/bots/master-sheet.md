@@ -83,9 +83,11 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
   `master_sheet/status_sheet.py`), read each run:
   * its FABRIC CODE tab is the workbook's FABRIC CODE sheet: **edit the codes in Google, not in MasterSheet.xlsx**. A SKU only the
     workbook had keeps its code at the end of the sheet (19 on 3 Dec).
+  * its SIMILER tab is the workbook's MASTER SKU sheet (owner, 3 Dec 2026), replaced as it is: **edit it in Google, not in
+    MasterSheet.xlsx**. A row with one of its four SKUs missing is not used, and Telegram says how many.
   * its ACTIVE / INACTIVE / PERMANENT INACTIVE tabs give **STATUS**, MASTER DATA's last column: of the MY SKU, else of the MASTER
     STYLE CODE; blank when in none. A SKU in two tabs takes the first of these and is named in Telegram. REMARK is something
     else (the listing in OMSGuru / on the portal).
   * a copy is kept as `AGENT WORK/MASTER SHEET/ACTIVE INACTIVE SHEET.xlsx`: used, and said so, when Google or a tab cannot be
-    read, or when the sheet holds under 70% of the codes or statuses it had and was changed within the hour (a tab cleared to paste
+    read, or when the sheet holds under 70% of the codes, statuses or SIMILER rows it had and was changed within the hour (a tab cleared to paste
     a new list). A smaller list left for over an hour counts as meant.

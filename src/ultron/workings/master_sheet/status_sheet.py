@@ -1,6 +1,6 @@
 """The owner's Google Sheet ACTIVE INACTIVE SHEET (STATUS_SHEET_ID), read each run (owner, 3 Dec 2026): its FABRIC CODE tab
-is the workbook's FABRIC CODE sheet, and its ACTIVE / INACTIVE / PERMANENT INACTIVE tabs give MASTER DATA's last column,
-STATUS. Read only. A copy is kept in AGENT WORK/MASTER SHEET; when Google or a tab cannot be read that copy is used and
+is the workbook's FABRIC CODE sheet, its SIMILER tab the MASTER SKU sheet, and its ACTIVE / INACTIVE / PERMANENT INACTIVE
+tabs give MASTER DATA's last column, STATUS. Read only. A copy is kept in AGENT WORK/MASTER SHEET; when Google or a tab cannot be read that copy is used and
 Telegram says so, and without a copy the run fails with nothing written."""
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import logging
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 from python_calamine import CalamineWorkbook
 
@@ -18,6 +19,9 @@ log = logging.getLogger("bindal.master_sheet")
 
 FILE = "ACTIVE INACTIVE SHEET.xlsx"
 FABRIC = "FABRIC CODE"
+MASTER = "MASTER SKU"                             # the workbook's sheet; the tab is SIMILER
+SIMILAR_TABS = ("SIMILER", "SIMILAR")
+SIMILAR_COLUMNS = ("NEW STYLE", "NEW SKU", "MASTER STYLE", "MASTER SKU")
 SHORT = 0.7
 FABRIC_COLUMNS = ["SKU", "FABRCI CODE"]          # the owner's heading, as the tool reads it
 STATUSES = ("ACTIVE", "INACTIVE", "PERMANENT INACTIVE")        # a SKU in two tabs: the first of these
@@ -27,11 +31,37 @@ def _key(value) -> str:
     return L.text(value).upper()
 
 
-def parse(path: Path) -> tuple[dict[str, str], dict[str, str], list[str]]:
-    """(SKU -> fabric code, SKU -> status, SKUs in two status tabs). Raises when a tab or its SKU column is missing, or
-    the fabric codes, or all statuses, are empty."""
+class Sheet(NamedTuple):
+    fabric: dict[str, str]          # SKU -> fabric code
+    status: dict[str, str]          # SKU -> status
+    twice: list[str]                # SKUs in two status tabs
+    similar: tuple[list, list]      # the SIMILER tab: headers, its complete rows
+    skipped: int                    # its rows with a SKU missing or a formula error
+
+    def sizes(self) -> tuple[int, int, int]:
+        return len(self.fabric), len(self.status), len(self.similar[1])
+
+
+def _similar(wb) -> tuple[tuple[list, list], int]:
+    name = next((n for n in SIMILAR_TABS if n in wb.sheet_names), None)
+    if name is None:
+        raise ValueError(f"no {SIMILAR_TABS[0]} tab")
+    rows = wb.get_sheet_by_name(name).to_python(skip_empty_area=False)
+    head = [_key(v) for v in rows[0]] if rows else []
+    missing = [c for c in SIMILAR_COLUMNS if c not in head]
+    if missing:
+        raise ValueError(f"no {', '.join(missing)} column in {name}")
+    at = [head.index(c) for c in SIMILAR_COLUMNS]
+    filled = [r for r in rows[1:] if any(L.text(r[i]) for i in at)]
+    good = [r for r in filled if all(L.text(r[i]) and not L.text(r[i]).startswith("#") for i in at)]
+    return (rows[0], good), len(filled) - len(good)
+
+
+def parse(path: Path) -> Sheet:
+    """Raises when a tab or a column it needs is missing, or the fabric codes, all statuses or the SIMILER rows are empty."""
     tabs = {}
     with CalamineWorkbook.from_path(str(path)) as wb:
+        similar, skipped = _similar(wb)
         for name in (FABRIC, *STATUSES):
             if name not in wb.sheet_names:
                 raise ValueError(f"no {name} tab")
@@ -55,21 +85,21 @@ def parse(path: Path) -> tuple[dict[str, str], dict[str, str], list[str]]:
                 if sku in status:
                     twice.append(sku)
                 status.setdefault(sku, name)
-    if not fabric or not status:
+    if not fabric or not status or not similar[1]:
         raise ValueError("empty")
-    return fabric, status, twice
+    return Sheet(fabric, status, twice, similar, skipped)
 
 
-def being_edited(new: tuple[int, int], before: tuple[int, int], modified: str, now: datetime) -> bool:
-    """The sheet holds far fewer fabric codes or statuses than before and was changed within the hour: a tab cleared to
+def being_edited(new: tuple[int, ...], before: tuple[int, ...], modified: str, now: datetime) -> bool:
+    """The sheet holds far fewer fabric codes, statuses or SIMILER rows than before and was changed within the hour: a tab cleared to
     paste a new list (3 Dec 2026: 1 of 1,206 codes was read). One left so for longer is meant."""
     short = any(n < SHORT * b for n, b in zip(new, before, strict=True))
     return short and now - datetime.fromisoformat(modified.replace("Z", "+00:00")) < timedelta(hours=1)
 
 
-def read(work: Path, folder, notes: list[str], save: bool, known_codes: int = 0) -> tuple[dict[str, str], dict[str, str]]:
-    """(fabric codes, statuses) from Google, else from the copy in folder (AGENT WORK/MASTER SHEET). known_codes: the
-    workbook's own fabric codes, what a first run without a copy is measured against."""
+def read(work: Path, folder, notes: list[str], save: bool, known: tuple[int, int, int] = (0, 0, 0)) -> Sheet:
+    """The sheet from Google, else its copy in folder (AGENT WORK/MASTER SHEET). known: the workbook's own sizes, what a
+    first run without a copy is measured against."""
     from ..core.drive import XLSX, DriveFile
     path = work / FILE
     copy = folder.download(FILE, work / "copy" / FILE)
@@ -77,17 +107,17 @@ def read(work: Path, folder, notes: list[str], save: bool, known_codes: int = 0)
     try:
         sheet = DriveFile(required("STATUS_SHEET_ID"), folder.http)
         path.write_bytes(sheet.export_xlsx())
-        fabric, status, twice = parse(path)
-        before = (len(last[0]), len(last[1])) if last else (known_codes, 0)
-        if being_edited((len(fabric), len(status)), before, sheet.metadata()["modifiedTime"], datetime.now(timezone.utc)):
-            raise ValueError(f"being edited: {len(fabric):,} fabric codes and {len(status):,} statuses, "
-                             f"before {before[0]:,} and {before[1]:,}")
+        data = parse(path)
+        before = last.sizes() if last else known
+        if being_edited(data.sizes(), before, sheet.metadata()["modifiedTime"], datetime.now(timezone.utc)):
+            raise ValueError("being edited: fabric codes, statuses, SIMILER rows now "
+                             f"{', '.join(map(str, data.sizes()))}, before {', '.join(map(str, before))}")
     except Exception as exc:  # noqa: BLE001 - the last copy counts
         reason = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
         log.warning("ACTIVE INACTIVE SHEET not used: %s", reason)
         if last is None:
             raise RuntimeError(f"ACTIVE INACTIVE SHEET not used ({reason}) and no copy of it on Drive (nothing written)") from exc
-        fabric, status, twice = last
+        data = last
         notes.append(f"⚠️ ACTIVE INACTIVE SHEET not used ({reason}): its last copy used")
     else:
         if save:
@@ -95,11 +125,20 @@ def read(work: Path, folder, notes: list[str], save: bool, known_codes: int = 0)
                 folder.put(path, XLSX)
             except Exception as exc:  # noqa: BLE001 - the run itself has the fresh sheet
                 notes.append(f"⚠️ {FILE} copy not saved: {type(exc).__name__}")
-    if twice:
-        notes.append(f"⚠️ In two status tabs (ACTIVE first, then INACTIVE): {', '.join(twice[:10])}"
-                     + (f" +{len(twice) - 10}" if len(twice) > 10 else ""))
-    log.info("ACTIVE INACTIVE SHEET: %d fabric codes, %s", len(fabric), dict(Counter(status.values())))
-    return fabric, status
+    if data.twice:
+        notes.append(f"⚠️ In two status tabs (ACTIVE first, then INACTIVE): {', '.join(data.twice[:10])}"
+                     + (f" +{len(data.twice) - 10}" if len(data.twice) > 10 else ""))
+    if data.skipped:
+        notes.append(f"⚠️ SIMILER tab: {data.skipped} rows with a SKU missing, not used")
+    log.info("ACTIVE INACTIVE SHEET: %d fabric codes, %s, %d SIMILER rows", len(data.fabric),
+             dict(Counter(data.status.values())), len(data.similar[1]))
+    return data
+
+
+def master_sku_sheet(sheets, similar: tuple[list, list]):
+    """The owner's sheets with MASTER SKU as the Google Sheet's SIMILER tab has it."""
+    at = next((i for i, s in enumerate(sheets) if s[0] == MASTER), 0)
+    return [*(s for s in sheets[:at] if s[0] != MASTER), (MASTER, *similar, []), *(s for s in sheets[at:] if s[0] != MASTER)]
 
 
 def fabric_sheet(sheets, fabric: dict[str, str]):

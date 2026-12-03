@@ -332,9 +332,10 @@ def run(args) -> int:
     base = Path(args.base) if args.base else src
     existing = master_rows(base)
     sheets = own_sheets(Path(args.sheets) if args.sheets else src)
-    fabric, status = status_sheet.read(work, agent_folder(ms.FOLDER), notes, save=target is not None,
-                                       known_codes=sum(len(rows) for name, _, rows, _ in sheets if name == status_sheet.FABRIC))
-    sheets, own_codes = status_sheet.fabric_sheet(sheets, fabric)
+    size = {name: len(rows) for name, _, rows, _ in sheets}
+    google = status_sheet.read(work, agent_folder(ms.FOLDER), notes, save=target is not None,
+                               known=(size.get(status_sheet.FABRIC, 0), 0, size.get(status_sheet.MASTER, 0)))
+    sheets, own_codes = status_sheet.fabric_sheet(status_sheet.master_sku_sheet(sheets, google.similar), google.fabric)
     supporting_files(sheets, supporting, notes)
     log.info("%s: %d MASTER DATA rows (from %s), owner's sheets %s", ms.FILE, len(existing), base.name,
              [s[0] for s in sheets])
@@ -354,9 +355,10 @@ def run(args) -> int:
         disabled, unmanaged = omsguru_export(inputs)
         log.info("Channels disabled in OMSGuru (no new rows): %s", sorted(disabled))
     result = update(existing, inputs, supporting, disabled, unmanaged)
-    result["statuses"] = status_sheet.statuses_of(result["rows"], status)
+    result["statuses"] = status_sheet.statuses_of(result["rows"], google.status)
     counts = result["counts"]
-    counts.update(status=Counter(result["statuses"]), fabric=len(fabric), own_codes=own_codes)
+    counts.update(status=Counter(result["statuses"]), fabric=len(google.fabric), own_codes=own_codes,
+                  similar=len(google.similar[1]))
     # a short export would mark most of the sheet UNMAPPED: OMSGuru's listings against the sheet's rows
     if counts["oms"] < num("MASTER_SHEET_MIN_SHARE", 0.7) * max(len(existing), 1):
         raise RuntimeError(f"OMSGuru gave {counts['oms']:,} listings, the sheet has {len(existing):,}: too few to "
@@ -397,6 +399,7 @@ def message(c: dict, files: list[str], notes: list[str], now: datetime, fresh=()
                for p, (n, sku) in c["prefixes"].items()),
              "STATUS: " + ", ".join(f"{s} {c['status'][s]:,}" for s in status_sheet.STATUSES)
              + f", in no tab {c['status']['']:,}",
+             f"MASTER SKU rows from the Google Sheet (SIMILER): {c['similar']:,}",
              f"Fabric codes from the Google Sheet: {c['fabric']:,}"
              + (f" (+{c['own_codes']} only in {ms.FILE}, kept)" if c["own_codes"] else ""),
              f"PORTAL SHEET files: {len(files)}",
