@@ -84,7 +84,8 @@ def test_a_new_myntra_account_has_its_own_columns_after_myntra(tmp_path):
     path = write_sheets(tmp_path / "s.xlsx", [("DEC-26", ["December"] + [""] * 12, [
         ["", "MYNTRA", "", "", "", "SJIT", "", "", "", "Total", "", "", ""], ["", *metrics * 3],
         [day, 215, 100, 0, "", 7, 1, 0, "", "", "", "", ""],
-        *([date(2026, 12, d), *[""] * 12] for d in range(2, 32)), ["TOTAL", *[""] * 12]])])
+        *([date(2026, 12, d), *[""] * 12] for d in range(2, 32)), ["TOTAL", *[""] * 12],
+        ["", "", "", "", "=C35/E35*100", "", "", "", "=G35/I35*100", "", "", "", "=K35/M35*100"]])])
     book = SaleWorkbook(path)
     book.ensure_blocks(book.month_sheet(2026, 12), ["MYNTRA EXIM"])
     book.write(day, "MYNTRA EXIM", "GROSS", 16)
@@ -92,4 +93,6 @@ def test_a_new_myntra_account_has_its_own_columns_after_myntra(tmp_path):
     ws = load_workbook(path)["DEC-26"]
     assert list(SaleWorkbook.layout(ws)[0]) == ["MYNTRA", "MYNTRA EXIM", "SJIT", "TOTAL"]
     assert [ws.cell(4, c).value for c in (2, 3, 6, 10, 14)] == [215, 100, 16, 7, "=SUM(B4,F4,J4)"]
+    # the row under Total follows the new columns: RETURN / NET * 100 of its own block
+    assert [c.value for c in ws[36] if c.value] == ["=C35/E35*100", "=G35/I35*100", "=K35/M35*100", "=O35/Q35*100"]
     assert pipeline.in_order(["NYKAA", "MYNTRA EXIM", "LIMEROAD"])[6:] == ["MYNTRA", "MYNTRA EXIM", "SJIT", "NYKAA", "LIMEROAD"]

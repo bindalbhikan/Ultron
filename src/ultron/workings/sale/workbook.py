@@ -139,6 +139,11 @@ class SaleWorkbook:
                 for metric in ("GROSS", "RETURN", "CANCEL", "NET"):
                     refs = ",".join(f"{L(m[metric])}{r}" for m in blocks.values())
                     ws.cell(r, tot[metric]).value = f"=SUM({refs})"
+        # the row under Total: RETURN / NET * 100 under each NET (owner, 3 Dec 2026), on the sheets that have it
+        if total_row and any(str(c.value or "").startswith("=") and str(c.value).endswith("*100") for c in ws[total_row + 1]):
+            for m in (*blocks.values(), tot):
+                if {"RETURN", "NET"} <= set(m):
+                    ws.cell(total_row + 1, m["NET"]).value = f"={L(m['RETURN'])}{total_row}/{L(m['NET'])}{total_row}*100"
 
     # ---------------------------------------------------------------- writing
     def write(self, day: date, block: str, metric: str, value: int, only_if_empty: bool = False) -> bool:
