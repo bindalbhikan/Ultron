@@ -78,6 +78,31 @@ class HttpStatus(Exception):
         self.transient = status >= 500 or status == 429
 
 
+def _records(soup: Node) -> int:
+    """The list page's "showing n records out of N": N (0 when the page says none)."""
+    m = re.search(r"showing \d+ records out of (\d+)", soup.text())
+    return int(m.group(1)) if m else 0
+
+
+def unmanaged_rows(soup: Node) -> list[dict]:
+    """The listings of one UnManaged page. A product's SKU code is on its first listing's row only."""
+    out, code_of = [], {}
+    for tr in soup.select("tr.hasChild"):
+        listing, name = tr.select_one("input.cListingId"), tr.select_one("input.cSkuName")
+        key = tr.select_one('input[name$="[channel_company_sku_id]"]')
+        link, img = tr.select_one("a.PageUrl"), tr.select_one("a.PageUrl img")
+        if not (listing and key and link and img):
+            continue
+        product = link.attr("data-id", "")
+        m = re.search(r"Sku Code\s*:\s*(.+?)\s*(?:Category\s*:|$)", text_of(tr))
+        if m:
+            code_of[product] = m.group(1)
+        sku = name.attr("value", "") if name else ""
+        out.append({"id": key.attr("value", ""), "channel": img.attr("title", "").removesuffix(f" - {sku}"),
+                    "listing": listing.attr("value", ""), "listing_sku": sku, "sku": code_of.get(product, "")})
+    return out
+
+
 class OmsGuruClient:
     def __init__(self, email: str, password: str, otp: str = "", workers: int = 4,
                  delay: float = 0.2, timeout: int = 60):
@@ -241,10 +266,26 @@ class OmsGuruClient:
         return out
 
     def unmanaged_count(self) -> int:
-        """How many channel listings are not mapped to an OMSGuru SKU (Channel Listings > UnManaged)."""
-        m = re.search(r"showing \d+ records out of (\d+)",
-                      parse(self.get(f"{BASE_URL}/channel_listings/index/0").text).text())
-        return int(m.group(1)) if m else 0
+        """How many channel listings OMSGuru does not manage (Channel Listings > UnManaged)."""
+        return _records(parse(self.get(f"{BASE_URL}/channel_listings/index/0").text))
+
+    def unmanaged_listings(self) -> list[dict]:
+        """Channel Listings > UnManaged: {channel (as the export's Channel Name), listing, listing_sku, sku}. Such a
+        listing is linked to a product SKU but its inventory is not managed, and the mapped listings export leaves it
+        out (3 Dec 2026: 458, 373 of them Amazon). sku is "" when it has none. Raises unless every one was read."""
+        out: dict[str, dict] = {}
+        total, page = None, 1
+        while True:
+            soup = parse(self.get(f"{BASE_URL}/channel_listings/index/0" + (f"/page:{page}" if page > 1 else "")).text)
+            total = _records(soup) if total is None else total
+            rows = unmanaged_rows(soup)
+            out.update((r["id"], r) for r in rows)
+            page += 1
+            if not rows or not soup.select_one(f'a[href*="/index/0/page:{page}"]'):
+                break
+        if len(out) != total:
+            raise OmsGuruError(f"OMSGuru UnManaged listings: read {len(out)} of {total}")
+        return list(out.values())
 
     # ------------------------------------------------------------ channels
     def channels(self, every: bool = False) -> list[dict]:

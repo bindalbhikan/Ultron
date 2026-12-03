@@ -8,7 +8,7 @@ workflow by hand (`no_upload=1` = a test run, the sheet only in the run's artifa
 every working reads (business report, return analysis, Myntra colour grouping, Myntra zero TD's brand / SKU) and the
 chat agent answers from (`sku_lookup`, `master_sheet_query` in `workings/agent_tools.py`; owner, 25 Nov 2026: the one
 central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Supporting are no longer read. Sheet tabs in capitals (owner, 24 Nov 2026): MASTER DATA
-(was MasterData), PORTAL COMBINED, then the owner's MASTER SKU, FABRIC CODE, LAUNCH DATE & SIZE COUNT; the readers find a sheet whatever its case (`master_sheet.sheet_of`).
+(was MasterData; PORTAL COMBINED removed on 3 Dec 2026, owner), then the owner's MASTER SKU, FABRIC CODE, LAUNCH DATE & SIZE COUNT; the readers find a sheet whatever its case (`master_sheet.sheet_of`).
 
 * **The owner's OMSGuru mapping tool, same to same** (owner, 26 Nov 2026: "humari mastersheet wrong update ho rahi he
   ... ye old tool he same to same use kar lo"): `master_sheet/legacy.py` is
@@ -29,10 +29,10 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
 * **The one rule on top** (owner): a listing in OMSGuru's export stays in MASTER DATA, also one the tool used to park
   in `output/new_unmapped_listings.xlsx` for having no sized SKU (944 on 26 Nov 2026); a listing OMSGuru does not
   carry (found as the tool finds it: Channel Name + Channel Listing Id, else + Channel Listing SKU Code) is kept and
-  marked in **REMARK** (UNMAPPED / INACTIVE, see REMARK below). Nothing else: no brand guessing, INFERRED BRAND, NEED DATA,
+  marked in **REMARK** (UNMAPPED / UNMANAGED / INACTIVE, see REMARK below). Nothing else: no brand guessing, INFERRED BRAND, NEED DATA,
   UNMAPPED / REMOVED LISTINGS sheets any more.
 * Sheets: MASTER DATA (the tool's 21 columns, FINAL SKU / FINAL MY SKU under the owner's names MASTER SKU / MASTER
-  STYLE CODE, + REMARK), PORTAL COMBINED (the tool's every-portal sheet), then the owner's sheets cell for cell with
+  STYLE CODE, + REMARK), then the owner's sheets cell for cell with
   their merged cells (`core/xlsx.write_sheets(merges=...)`; until 26 Nov 2026 the rewrite flattened FABRIC CODE's 71
   merges and 194 SKUs lost their fabric code: restored from the owner's 24 Nov version). Header row Accent2, frozen,
   filtered; days as mm-dd-yy as the tool wrote them. The workbook is written anew and replaces the same Drive file
@@ -52,7 +52,8 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
   NEW STYLE / MASTER STYLE, plus two SIZE columns), and every run from 29 Nov to 3 Dec failed with "Final Sku Sheet.xlsx
   is missing column(s)". Both sets of names are read now (`SUPPORTING` in `pipeline.py`); the sheet itself is kept as is.
 * **REMARK** (owner, 3 Dec 2026), for a listing OMSGuru's export does not carry under its channel: blank when it has the
-  same listing id under another channel of that portal (not a disabled one), `INACTIVE` when the portal's files have it
+  same listing id under another channel of that portal (not a disabled one), `UNMANAGED` when it is on OMSGuru's UnManaged
+  tab (linked to a SKU, inventory not managed; the export leaves these out, `OmsGuruClient.unmanaged_listings`), `INACTIVE` when the portal's files have it
   only as not live (or no file has it and its OMSGuru SKU says DELIST), else `UNMAPPED` = still to be mapped in OMSGuru.
 * **Channels Disabled in OMSGuru** (Ajio, LimeRoad, Snapdeal, Amazon Direct Fulfillment on 3 Dec 2026, read each run from
   its channel list): their listings are not added; rows already in the sheet stay. An empty channel list fails the run.

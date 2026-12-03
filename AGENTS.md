@@ -42,8 +42,8 @@ Keep PROJECT_CONTEXT.md current with the active task and verified state.
   the user's data folder (`%LOCALAPPDATA%\Ultron\output` on Windows; `ULTRON_OUTPUT` overrides it, GitHub's runner
   uses the checkout's `output/` that `ci_run.sh` encrypts), `ultron/core/paths.py`.
 - **MasterSheet** = the owner's OMSGuru mapping tool same to same (`master_sheet/legacy.py`, owner 26 Nov 2026): a
-  listing in OMSGuru's export stays in MASTER DATA, one not in it is kept and marked UNMAPPED (to be mapped) or INACTIVE
-  (off on the portal) in REMARK; channels Disabled in OMSGuru get no new rows (3 Dec 2026); nothing else (no brand guessing). Change legacy.py only as the owner's tool changes; the owner's sheets keep their merged cells.
+  listing in OMSGuru's export stays in MASTER DATA, one not in it is kept and marked in REMARK: UNMAPPED (to be mapped), UNMANAGED
+  (on OMSGuru's UnManaged tab) or INACTIVE (off on the portal); channels Disabled in OMSGuru get no new rows (3 Dec 2026); nothing else (no brand guessing). Change legacy.py only as the owner's tool changes; the owner's sheets keep their merged cells.
 - **Data must never be wrong**: a failed or incomplete source is left out and named, never shown as 0.
 - **Numbers that connect agree** (owner, 22 Nov 2026): when a report shows a figure another report also shows (the
   return analysis' sold / returned units and the business report's Delivered + Customer Return / Customer Return of

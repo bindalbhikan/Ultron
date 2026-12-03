@@ -29,3 +29,4 @@ Updated: 2 Dec 2026.
 - MasterSheet fresh files (3 Dec): Flipkart (every state) and Myntra listings read from the portals each run; the Flipkart
   listing file has every state. Verified without upload: 22,477 Flipkart listings = Flipkart's counts. Open: AJIO, Amazon,
   Meesho, Nykaa files are still put in PORTAL SHEET by hand.
+- MasterSheet REMARK (3 Dec): UNMANAGED = on OMSGuru's UnManaged tab (192 rows; 2 UNMAPPED left); PORTAL COMBINED removed.

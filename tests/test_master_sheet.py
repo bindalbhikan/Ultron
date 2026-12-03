@@ -65,6 +65,29 @@ def test_disabled_channels_by_the_tools_names():
     assert P.disabled_channels([{"channel": c, "status": st} for c, st in rows]) == {"AJIO", "AMAZON DF"}
 
 
+def test_omsguru_unmanaged_listings_are_marked_unmanaged():
+    from ultron.core.html import parse
+    from ultron.portals.omsguru import unmanaged_rows
+    row = """<tr class="hasChild sku7">{first}<td><a data-id="7" class="PageUrl"><img title="SELLER LIMITED - Amazon - {sku}"/></a></td>
+        <td><input name="data[1][channel_listing_id]" value="{lid}" class="cListingId"/><input value="{sku}" class="cSkuName"/>
+        <input name="data[1][channel_company_sku_id]" value="{lid}9"/></td></tr>"""
+    page = "<table><tbody>" + row.format(first="<td>Top<br/>Sku Code : E-18-M<br/>Category: Top</td>", sku="FSH-E-18-M", lid="Z1") \
+        + row.format(first="", sku="FSH-E-18-M2", lid="Z2") + "</tbody></table>"
+    got = unmanaged_rows(parse(page))
+    assert [(g["channel"], g["listing"], g["listing_sku"], g["sku"]) for g in got] == \
+        [("SELLER LIMITED - Amazon", "Z1", "FSH-E-18-M", "E-18-M"), ("SELLER LIMITED - Amazon", "Z2", "FSH-E-18-M2", "E-18-M")]
+    oms = [(0, g["listing_sku"], g["listing"], "Amazon", g["sku"]) for g in got]
+    rows = [_row("x", "Z1", "AMAZON"), _row("x", "Z1", "AMAZON FLEX"), _row("fsh-e-18-m", "OLD", "AMAZON"), _row("x", "Z3", "AMAZON")]
+    assert P.remarks_of(rows, [], unmanaged=oms) == ["UNMANAGED", "UNMANAGED", "UNMANAGED", "UNMAPPED"]
+    assert P.remarks_of(rows[:1], oms, unmanaged=oms) == [""]
+
+
+def test_the_workbook_has_no_portal_combined(tmp_path):
+    P.write(tmp_path / "m.xlsx", {"rows": [_row("a", "1", "AMAZON")], "remarks": [""], "combined": [["x"]]},
+            [("FABRIC CODE", ["SKU"], [["E-18"]], [])])
+    assert CalamineWorkbook.from_path(str(tmp_path / "m.xlsx")).sheet_names == ["MASTER DATA", "FABRIC CODE"]
+
+
 def test_fresh_flipkart_file_is_read_by_the_tool_and_replaces_the_owners(tmp_path, monkeypatch):
     from ultron.workings.master_sheet import portal_files as F
 

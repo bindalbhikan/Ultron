@@ -1,7 +1,7 @@
 """The SKU master, one file for every working (owner, 24 Nov 2026): Drive AGENT WORK/MASTER SHEET/MasterSheet.xlsx.
 
-Sheets: MASTER DATA (every listing, REMARK UNMAPPED = not in OMSGuru; updated at 1 AM by the master-sheet
-working, the owner's OMSGuru mapping tool), PORTAL COMBINED, and the owner's own MASTER SKU / FABRIC CODE /
+Sheets: MASTER DATA (every listing, REMARK UNMAPPED = not in OMSGuru, INACTIVE = not there and off on the
+portal, UNMANAGED = on its UnManaged tab; updated at 1 AM by the master-sheet working, the owner's OMSGuru mapping tool), and the owner's own MASTER SKU / FABRIC CODE /
 LAUNCH DATE & SIZE COUNT. Older files also had UNMAPPED LISTINGS / REMOVED LISTINGS (still read). Read it only through read() / download() here.
 
 The owner renamed two columns (24 Nov 2026): FINAL SKU -> MASTER SKU, FINAL MY SKU -> MASTER STYLE CODE. read()
