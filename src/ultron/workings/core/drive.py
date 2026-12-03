@@ -27,7 +27,7 @@ SCOPES = ["https://www.googleapis.com/auth/drive"]
 API = "https://www.googleapis.com/drive/v3/files"
 UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-FIELDS = "id,name,mimeType,modifiedTime,md5Checksum,size,webViewLink,capabilities/canEdit"
+FIELDS = "id,name,mimeType,modifiedTime,md5Checksum,size,webViewLink,trashed,capabilities/canEdit"
 RETRY_PAUSES = (10, 30, 0)   # seconds after each of the three tries
 
 

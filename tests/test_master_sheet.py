@@ -83,7 +83,7 @@ def test_omsguru_unmanaged_listings_are_marked_unmanaged():
 
 
 def test_the_workbook_has_no_portal_combined(tmp_path):
-    P.write(tmp_path / "m.xlsx", {"rows": [_row("a", "1", "AMAZON")], "remarks": [""], "statuses": ["ACTIVE"], "combined": [["x"]]},
+    P.write(tmp_path / "m.xlsx", {"rows": [_row("a", "1", "AMAZON")], "costs": [None], "remarks": [""], "statuses": ["ACTIVE"], "combined": [["x"]]},
             [("FABRIC CODE", ["SKU"], [["E-18"]], [])])
     assert CalamineWorkbook.from_path(str(tmp_path / "m.xlsx")).sheet_names == ["MASTER DATA", "FABRIC CODE"]
 
@@ -388,3 +388,39 @@ def test_one_style_has_one_my_sku():
         ["LF-1", "LF-1-L", "FS-1-L", "FS-1"], ["QQ-L", "QQ-L-M", "QQ-L-M", "QQ-L"],
         ["KU-1-S", "KU-1-S-30", "KU-1-S-30", "KU-1-S"]]
     assert P.same_style(rows, finals) == 0
+
+
+def test_cost_is_the_master_styles_final_cost_next_to_master_sku(tmp_path, monkeypatch):
+    from ultron.workings.core import drive
+    from ultron.workings.master_sheet import cost_sheet as C
+    sheet = write_sheets(tmp_path / "c.xlsx", [("SKU Monthly Cost", ["SKU", "FINAL COST", "Mar-26"], [
+        ["e-18 ", 215.456, 1], ["E-19", 0, 0], ["E-20", 100, 1], ["E-20", 110, 1]])])
+    assert C.parse(sheet) == ({"E-18": 215.46}, ["E-20"])
+    at = [L.MASTER_COLUMNS.index(n) for n in ("MY SKU", "FINAL SKU", "FINAL MY SKU")]
+    rows = []
+    for my, style in (("E-99", "E-18"), ("E-18", "E-19")):         # the master's cost, not MY SKU's
+        r = [None] * len(L.MASTER_COLUMNS)
+        for i, v in zip(at, (my, style + "-M", style)):
+            r[i] = v
+        rows.append(r)
+    costs = C.costs_of(rows, C.parse(sheet)[0])
+    assert costs == [215.46, None]
+    out = tmp_path / "m.xlsx"
+    P.write(out, {"rows": rows, "costs": costs, "remarks": ["", ""], "statuses": ["ACTIVE", ""]}, [])
+    from python_calamine import CalamineWorkbook
+    head, first, second = CalamineWorkbook.from_path(str(out)).get_sheet_by_name("MASTER DATA").to_python()
+    i = head.index("COST")
+    assert head[i - 1:i + 2] == ["MASTER SKU", "COST", "MASTER STYLE CODE"] and head[-2:] == ["REMARK", "STATUS"]
+    assert first[i - 1:i + 2] == ["E-18-M", 215.46, "E-18"] and second[i] == "" and first[-1] == "ACTIVE"
+    assert [[r[j] for j in at] for r in P.master_rows(out)] == [[r[j] for j in at] for r in rows]
+
+    class File:
+        def __init__(self, *_):
+            self.meta = {"trashed": True}
+
+        def download(self, dest):
+            return sheet
+    monkeypatch.setenv("COST_SHEET_ID", "x")
+    monkeypatch.setattr(drive, "DriveFile", File)
+    notes: list = []
+    assert C.read(tmp_path, out, notes) == {"E-18": 215.46} and "bin" in notes[0] and "kept" in notes[0]

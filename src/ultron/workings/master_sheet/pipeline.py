@@ -31,7 +31,7 @@ from ..core.app import run_bot
 from ..core.config import num, output_dir
 from ..core.xlsx import ACCENT2_HEADER, write_sheets
 from . import legacy as L
-from . import portal_files, status_sheet
+from . import cost_sheet, portal_files, status_sheet
 from .xlcompat import load_workbook
 
 log = logging.getLogger("bindal.master_sheet")
@@ -64,7 +64,7 @@ def master_rows(path: Path) -> list[list]:
         raise RuntimeError(f"{path.name} has no {ms.SHEET} sheet (sheets: {', '.join(wb.sheetnames)})")
     rows = wb[name].iter_rows(values_only=True)
     headers = [TOOL_NAME.get(L.text(v), L.text(v)) for v in next(rows, ())]
-    if headers[:len(L.BASE_COLUMNS)] != list(L.BASE_COLUMNS):
+    if [h for h in headers if h != cost_sheet.COST][:len(L.BASE_COLUMNS)] != list(L.BASE_COLUMNS):
         raise RuntimeError(f"Unexpected {name} columns: {headers}")
     target = {n: i for i, n in enumerate(L.MASTER_COLUMNS)}
     moves = [(s, target[n]) for s, n in enumerate(headers) if n in target]
@@ -345,10 +345,12 @@ def remarks_of(rows: list[list], oms_rows, combined=(), disabled=frozenset(), un
 
 
 def write(path: Path, result: dict, sheets) -> None:
-    """MASTER DATA (the tool's columns under the owner's names + REMARK, STATUS), the owner's sheets."""
+    """MASTER DATA (the tool's columns under the owner's names, COST after MASTER SKU, + REMARK, STATUS), the owner's sheets."""
+    at = L.MASTER_COLUMNS.index("FINAL SKU") + 1
     headers = [SHEET_NAME.get(c, c) for c in L.MASTER_COLUMNS] + [REMARK, STATUS]
-    data = (row + [remark or None, status or None]
-            for row, remark, status in zip(result["rows"], result["remarks"], result["statuses"], strict=True))
+    headers.insert(at, cost_sheet.COST)
+    data = (row[:at] + [cost] + row[at:] + [remark or None, status or None] for row, cost, remark, status in
+            zip(result["rows"], result["costs"], result["remarks"], result["statuses"], strict=True))
     out = [(ms.SHEET, headers, data)]          # no PORTAL COMBINED any more (owner, 3 Dec 2026)
     out += [(name, h, rows) for name, h, rows, _ in sheets]
     write_sheets(path, out, header_format=ACCENT2_HEADER, freeze=True, autofilter=True, date_format="mm-dd-yy",
@@ -379,6 +381,7 @@ def run(args) -> int:
                                known=(size.get(status_sheet.FABRIC, 0), 0, size.get(status_sheet.MASTER, 0)))
     sheets, own_codes = status_sheet.fabric_sheet(status_sheet.master_sku_sheet(sheets, google.similar), google.fabric)
     supporting_files(sheets, supporting, notes)
+    costs = cost_sheet.read(work, src, notes)
     log.info("%s: %d MASTER DATA rows (from %s), owner's sheets %s", ms.FILE, len(existing), base.name,
              [s[0] for s in sheets])
 
@@ -398,7 +401,12 @@ def run(args) -> int:
         log.info("Channels disabled in OMSGuru (no new rows): %s", sorted(disabled))
     result = update(existing, inputs, supporting, disabled, unmanaged)
     result["statuses"] = status_sheet.statuses_of(result["rows"], google.status)
+    result["costs"] = cost_sheet.costs_of(result["rows"], costs)
     counts = result["counts"]
+    style = L.MASTER_COLUMNS.index("FINAL MY SKU")
+    no_cost = {L.text(row[style]) for row, cost, status in zip(result["rows"], result["costs"], result["statuses"], strict=True)
+               if cost is None and status == "ACTIVE"}
+    counts.update(costed=sum(c is not None for c in result["costs"]), no_cost=sorted(no_cost - {""}))
     counts.update(status=Counter(result["statuses"]), fabric=len(google.fabric), own_codes=own_codes,
                   similar=len(google.similar[1]))
     # a short export would mark most of the sheet UNMAPPED: OMSGuru's listings against the sheet's rows
@@ -444,6 +452,9 @@ def message(c: dict, files: list[str], notes: list[str], now: datetime, fresh=()
              f"MASTER SKU rows from the Google Sheet (SIMILER): {c['similar']:,}",
              f"Fabric codes from the Google Sheet: {c['fabric']:,}"
              + (f" (+{c['own_codes']} only in {ms.FILE}, kept)" if c["own_codes"] else ""),
+             f"COST filled: {c['costed']:,} listings"
+             + (f"; ACTIVE styles without a cost: {len(c['no_cost'])} ({', '.join(c['no_cost'][:10])}"
+                + (" ..." if len(c["no_cost"]) > 10 else "") + ")" if c["no_cost"] else ""),
              f"PORTAL SHEET files: {len(files)}",
              f"Fresh from the portals: {', '.join(fresh) or 'none'}"]
     lines += notes

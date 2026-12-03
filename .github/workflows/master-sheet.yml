@@ -30,6 +30,8 @@ jobs:
       AGENT_WORK_FOLDER_ID: ${{ vars.AGENT_WORK_FOLDER_ID }}
       # the owner's ACTIVE INACTIVE SHEET (Google): fabric codes and STATUS
       STATUS_SHEET_ID: ${{ secrets.STATUS_SHEET_ID }}
+      # the owner's merged cost sheet: COST
+      COST_SHEET_ID: ${{ secrets.COST_SHEET_ID }}
       OMSGURU_EMAIL: ${{ secrets.OMSGURU_EMAIL }}
       OMSGURU_PASSWORD: ${{ secrets.OMSGURU_PASSWORD }}
       OMSGURU_OTP: ${{ secrets.OMSGURU_OTP }}

@@ -152,7 +152,7 @@ reporting, not copied into separate client configurations. See docs/apps/shared-
   `GOOGLE_OAUTH_CLIENT_ID/SECRET/REFRESH_TOKEN`, `ARTIFACT_KEY`) and **Variables** (tuning). `SPF_DRY_RUN=0` = AJIO SPF
   posts for real. A blank GitHub variable arrives as an empty string and falls back to the default.
   Variables with no default, also in the local `.env` (the code holds no Drive id, `tests/test_no_ids_in_repo.py`
-  checks it; a run without one stops and names it): `AGENT_WORK_FOLDER_ID`, `MYNTRA_OTP_SHEET_ID`, `POD_MASTER_SHEET_ID`, `SMS_SHEET_ID`. The MasterSheet's `STATUS_SHEET_ID` is a secret (ACTIVE INACTIVE SHEET).
+  checks it; a run without one stops and names it): `AGENT_WORK_FOLDER_ID`, `MYNTRA_OTP_SHEET_ID`, `POD_MASTER_SHEET_ID`, `SMS_SHEET_ID`. The MasterSheet's `STATUS_SHEET_ID` (ACTIVE INACTIVE SHEET) and `COST_SHEET_ID` (merged cost sheet) are secrets.
   Their old values remain in the git history.
 - WhatsApp alerts: secrets `CALLMEBOT_PHONE`, `CALLMEBOT_APIKEY` (`integrations/whatsapp.py`, CallMeBot, free for personal use: the owner's own number, text only, no replies). They pass through an outside service, so no customer data or log lines. Telegram stays the main channel. Today: the morning report and the watcher's alerts.
 - Cloudflare worker secrets: see `docs/bots/worker-and-dashboard.md`.

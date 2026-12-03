@@ -30,4 +30,4 @@ Updated: 2 Dec 2026.
   the portals each run and saved in PORTAL SHEET; AJIO's Brand comes from its brand file. By hand still: Amazon, Meesho, Nykaa, Cocoblu, Snapdeal.
 - MasterSheet REMARK (3 Dec): UNMANAGED = on OMSGuru's UnManaged tab (192 rows; 2 UNMAPPED left); PORTAL COMBINED removed.
 - MasterSheet (3 Dec): MASTER SKU (SIMILER tab), fabric codes and the STATUS column come from the owner's Google ACTIVE INACTIVE SHEET each run; SKU prefixes
-  only as approved (APPROVED_PREFIXES); a row without a SKU takes OMSGuru's.
+  only as approved (APPROVED_PREFIXES); a row without a SKU takes OMSGuru's. COST (after MASTER SKU) from the merged cost sheet by Drive id.

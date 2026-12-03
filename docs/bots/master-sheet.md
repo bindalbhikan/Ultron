@@ -32,7 +32,7 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
   marked in **REMARK** (UNMAPPED / UNMANAGED / INACTIVE, see REMARK below). Nothing else: no brand guessing, INFERRED BRAND, NEED DATA,
   UNMAPPED / REMOVED LISTINGS sheets any more.
 * Sheets: MASTER DATA (the tool's 21 columns, FINAL SKU / FINAL MY SKU under the owner's names MASTER SKU / MASTER
-  STYLE CODE, + REMARK), then the owner's sheets cell for cell with
+  STYLE CODE, + COST, REMARK, STATUS), then the owner's sheets cell for cell with
   their merged cells (`core/xlsx.write_sheets(merges=...)`; until 26 Nov 2026 the rewrite flattened FABRIC CODE's 71
   merges and 194 SKUs lost their fabric code: restored from the owner's 24 Nov version). Header row Accent2, frozen,
   filtered; days as mm-dd-yy as the tool wrote them. The workbook is written anew and replaces the same Drive file
@@ -83,6 +83,10 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
   and one whose MASTER STYLE CODE is another code (LF-1 -> FS-1, the supplier codes AY-SS25-... / SS24-...).
 * **A row whose seller SKU gives no SKU** (Cocoblu's are ASINs; owner, 3 Dec 2026) takes the SKU OMSGuru has it mapped to, when
   that is a sized SKU of a style in use (`fill_from_omsguru`); one on a dummy SKU (OUT OF STOCK, OOS NEW) stays blank.
+* **COST**, the column after MASTER SKU (owner, 3 Dec 2026; `master_sheet/cost_sheet.py`): FINAL COST of the row's MASTER STYLE CODE in
+  the owner's merged cost sheet (`final_single_sheet.xlsx`), found by its Drive id (secret `COST_SHEET_ID`), so moving or renaming
+  it changes nothing; a new file in its place needs the new id. No cost there: blank, never 0. Not readable: the costs already
+  in the sheet are kept, and Telegram says so. Telegram names the ACTIVE styles without a cost.
 * **ACTIVE INACTIVE SHEET** (the owner's Google Sheet, secret `STATUS_SHEET_ID`, read only; owner, 3 Dec 2026;
   `master_sheet/status_sheet.py`), read each run:
   * its FABRIC CODE tab is the workbook's FABRIC CODE sheet: **edit the codes in Google, not in MasterSheet.xlsx**. A SKU only the
