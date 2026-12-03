@@ -360,7 +360,7 @@ def test_an_ajio_export_of_the_last_hour_is_taken_not_asked_for_again():
     assert client.inventory_exports({"Y": "ONE", "Z": "TWO"}) == {"Y": b"PKra", "Z": b"PKrc"} and asked == ["TWO"]
 
 
-def test_a_relisted_new_style_is_the_same_style():
+def test_one_style_has_one_my_sku():
     from types import SimpleNamespace
     at = [L.MASTER_COLUMNS.index(n) for n in ("MY SKU", "SIZE SKU", "FINAL SKU", "FINAL MY SKU")]
 
@@ -372,7 +372,19 @@ def test_a_relisted_new_style_is_the_same_style():
     rows = [row("BT-NEW", "BT-NEW-M", "BT-1-M", "BT-1"), row("E-123NEW", "E-123NEW-L", "E-123NEW-L", "E-123NEW"),
             row("E-123", "E-123-L", "E-123-L", "E-123"), row("QQ-NEW", "QQ-NEW-L", "QQ-NEW-L", "QQ-NEW"),
             row("ZZ-1-NEW", "ZZ-1-NEW-L", "AA-5-L", "AA-5")]
-    assert P.drop_new(rows, SimpleNamespace(by_family={"ZZ-1-NEW": "AA-5"})) == 2
+    finals = SimpleNamespace(by_family={"ZZ-1-NEW": "AA-5"})
+    assert P.same_style(rows, finals) == 2
     assert [[r[i] for i in at] for r in rows] == [
         ["BT-1", "BT-1-M", "BT-1-M", "BT-1"], ["E-123", "E-123-L", "E-123-L", "E-123"], ["E-123", "E-123-L", "E-123-L", "E-123"],
         ["QQ-NEW", "QQ-NEW-L", "QQ-NEW-L", "QQ-NEW"], ["ZZ-1-NEW", "ZZ-1-NEW-L", "AA-5-L", "AA-5"]]
+    rows = [row("KU-1-XS", "KU-1-XS-L", "KU-1-L", "KU-1"), row("KU-1-S", "KU-1-S-M", "KU-1-S-M", "KU-1-S"),
+            row("JUMP-CC-1", "JUMP-CC-1-L", "JUMPSUIT-CC-1-L", "JUMPSUIT-CC-1"), row("BT-2-LACE", "BT-2-LACE-L", "BT-2-L", "BT-2"),
+            row("LF-1", "LF-1-L", "FS-1-L", "FS-1"), row("QQ-L", "QQ-L-M", "QQ-L-M", "QQ-L"),
+            row("KU-1-S", "KU-1-S-30", "KU-1-S-30", "KU-1-S")]
+    assert P.same_style(rows, finals) == 4
+    assert [[r[i] for i in at] for r in rows] == [
+        ["KU-1", "KU-1-L", "KU-1-L", "KU-1"], ["KU-1", "KU-1-M", "KU-1-M", "KU-1"],
+        ["JUMPSUIT-CC-1", "JUMPSUIT-CC-1-L", "JUMPSUIT-CC-1-L", "JUMPSUIT-CC-1"], ["BT-2", "BT-2-L", "BT-2-L", "BT-2"],
+        ["LF-1", "LF-1-L", "FS-1-L", "FS-1"], ["QQ-L", "QQ-L-M", "QQ-L-M", "QQ-L"],
+        ["KU-1-S", "KU-1-S-30", "KU-1-S-30", "KU-1-S"]]
+    assert P.same_style(rows, finals) == 0

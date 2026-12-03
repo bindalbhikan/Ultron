@@ -200,21 +200,38 @@ def fill_from_omsguru(rows: list[list]) -> int:
     return filled
 
 
-def drop_new(rows: list[list], finals) -> int:
-    """A relisted style is the same style (owner, 3 Dec 2026): MY SKU / SIZE SKU BT-NEW / BT-NEW-M -> BT-1 / BT-1-M, the
-    row's own MASTER STYLE CODE when that has no NEW, else the SKU without NEW when it is a style in use (then in all four
-    columns); how many rows. A style the MASTER SKU sheet lists under its NEW name is left to the sheet."""
+# Seller SKUs of one style written differently, approved by the owner (3 Dec 2026): MY SKU -> its style
+SAME_STYLE = {"BT-2-LACE": "BT-2", "A-COORD-PA-1": "COORD-PA-1", "DRESS-WH-B": "DRESS-WH-B3"}
+SIZE_END = re.compile(r"-(?:XS|S|M|L|XL|XXL|[2-9]XL)$")
+
+
+def plain_style(my_sku: str) -> str:
+    """MY SKU without what is not part of a style: NEW, a size (KU-1-XS of KU-1-XS-L), JUMP- for JUMPSUIT-."""
+    if my_sku in SAME_STYLE:
+        return SAME_STYLE[my_sku]
+    return re.sub(r"^JUMP-", "JUMPSUIT-", SIZE_END.sub("", re.sub(r"-?NEW$", "", my_sku)))
+
+
+def same_style(rows: list[list], finals) -> int:
+    """One style, one MY SKU (owner, 3 Dec 2026): BT-NEW-M -> BT-1-M, KU-1-XS-L -> KU-1-L, JUMP-CC-1-N7-L -> JUMPSUIT-CC-1-N7-L in
+    MY SKU / SIZE SKU; how many rows. The style is the row's own MASTER STYLE CODE (a NEW one may have another number there),
+    else the plain SKU when it is a style in use (then in all four columns). A style the MASTER SKU sheet lists itself is left
+    to the sheet, and one with quite another MASTER STYLE CODE (LF-1 -> FS-1) as it is."""
     my, size, final, final_my = (L.MASTER_COLUMNS.index(n) for n in ("MY SKU", "SIZE SKU", "FINAL SKU", "FINAL MY SKU"))
     used = {L.text(row[i]) for row in rows for i in (my, final_my)}
     changed = 0
     for row in rows:
-        old, sized = L.text(row[my]), L.text(row[size])
-        base = re.sub(r"-?NEW$", "", old)
+        old, sized, master = L.text(row[my]), L.text(row[size]), L.text(row[final_my])
+        base = plain_style(old)
         if base == old or not sized.startswith(old + "-") or old.upper() in finals.by_family:
             continue
-        master = L.text(row[final_my])
-        style = master if master and not master.endswith("NEW") else base if base in used else ""
-        if not style:
+        if SIZE_END.search(old) and not SIZE_END.search(sized):     # PANT-B-1-S-30: a waist size, not a size twice
+            continue
+        if master == base or (old.endswith("NEW") and master and not master.endswith("NEW")):
+            style = master
+        elif master in ("", old) and base in used:
+            style = base
+        else:
             continue
         row[my], row[size] = style, style + sized[len(old):]
         if master != style:
@@ -263,7 +280,7 @@ def update(existing: list[list], inputs: Path, supporting: Path, disabled=frozen
     L.sync_product_reference(rows, oms_rows)
     from_oms = fill_from_omsguru(rows)
     L.enforce_sku_rules(rows)
-    log.info("NEW taken out of MY SKU / SIZE SKU: %d rows", drop_new(rows, finals))
+    log.info("MY SKU / SIZE SKU set to the style's own: %d rows", same_style(rows, finals))
     L.apply_final_skus(rows, finals)
     L.apply_supporting_sheets(rows, supporting / "Fabric Code.xlsx", supporting / "Launch Dates.xlsx")
     L.fill_derived_columns(rows, inputs, colors)
