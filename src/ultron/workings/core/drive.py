@@ -135,6 +135,11 @@ class DriveFile:
                  self.name, len(r.content), self.meta.get("modifiedTime"))
         return dest
 
+    def export_xlsx(self) -> bytes:
+        """A Google Sheet as an .xlsx file's bytes (Google gives at most 10 MB)."""
+        r = _with_retries(lambda: self.http.get(f"{API}/{self.file_id}/export", params={"mimeType": XLSX}, timeout=300), "export")
+        return self._check(r, "export").content
+
     def upload(self, src: Path) -> None:
         """Replace the file's content. Refuses if someone changed it since download()."""
         if not self.meta:

@@ -83,7 +83,7 @@ def test_omsguru_unmanaged_listings_are_marked_unmanaged():
 
 
 def test_the_workbook_has_no_portal_combined(tmp_path):
-    P.write(tmp_path / "m.xlsx", {"rows": [_row("a", "1", "AMAZON")], "remarks": [""], "combined": [["x"]]},
+    P.write(tmp_path / "m.xlsx", {"rows": [_row("a", "1", "AMAZON")], "remarks": [""], "statuses": ["ACTIVE"], "combined": [["x"]]},
             [("FABRIC CODE", ["SKU"], [["E-18"]], [])])
     assert CalamineWorkbook.from_path(str(tmp_path / "m.xlsx")).sheet_names == ["MASTER DATA", "FABRIC CODE"]
 
@@ -200,3 +200,73 @@ def test_a_new_prefix_is_asked_about_not_removed():
     rows = [row("FSH-DRESS-AQ-1-L", "DRESS-AQ-1"), row("AQ-1-L", "AQ-1"), row("FSH-DRESS-AY-1-L", "DRESS-AY-1"), row("AY-1-L", "AY-1"),
             row("LIA3-AQ-1-L", "LIA3-AQ-1"), row("LIA3-AY-1-L", "LIA3-AY-1"), row("ZZ-AQ-1-L", "ZZ-AQ-1")]
     assert P.new_prefixes(rows) == {"LIA3": (2, "LIA3-AQ-1-L")}
+
+
+def test_a_row_without_a_sku_takes_omsgurus():
+    from ultron.workings.master_sheet import pipeline as P
+    at = [L.MASTER_COLUMNS.index(n) for n in ("MY SKU", "SIZE SKU", "FINAL SKU", "FINAL MY SKU")]
+
+    def row(seller, product, my=None):
+        r = [None] * len(L.MASTER_COLUMNS)
+        r[0], r[L.MASTER_COLUMNS.index("Product SkuCode (Reference Only)")], r[at[0]] = seller, product, my
+        return r
+    rows = [row("FSH-UH-1-K27-L", "ZZ-9-L", "UH-1-K27"), row("B0HK", "UH-1-K27-L"), row("10_L", "OUT OF STOCK"), row("11_L", "QQ-1-L")]
+    assert P.fill_from_omsguru(rows) == 1
+    assert [rows[1][i] for i in at] == ["UH-1-K27", "UH-1-K27-L", "UH-1-K27-L", "UH-1-K27"]
+    assert rows[0][at[0]] == "UH-1-K27" and not rows[0][at[1]] and not rows[2][at[0]] and not rows[3][at[0]]
+
+
+def _status_file(path, active, inactive=(), permanent=(), fabric=(("A-1", "D-1"),)):
+    from ultron.workings.core.xlsx import write_sheets
+    tabs = {"ACTIVE": active, "INACTIVE": inactive, "PERMANENT INACTIVE": permanent}
+    return write_sheets(path, [*((n, ["SKU", "STATUS"], [[s, n] for s in v]) for n, v in tabs.items()),
+                               ("FABRIC CODE", ["SKU", "FABRCI CODE", "STATUS"], [[*r, "#N/A"] for r in fabric])])
+
+
+def test_status_and_fabric_code_come_from_the_google_sheet(tmp_path):
+    from ultron.workings.master_sheet import status_sheet as F
+    path = _status_file(tmp_path / "s.xlsx", ["a-1 ", "B-1"], ["C-1", "B-1"], ["M-1"], [("A-1", "D-1"), ("B-1", "#N/A"), ("C-1", "D-3")])
+    fabric, status, twice = F.parse(path)
+    assert fabric == {"A-1": "D-1", "C-1": "D-3"} and twice == ["B-1"]
+    assert status == {"A-1": "ACTIVE", "B-1": "ACTIVE", "C-1": "INACTIVE", "M-1": "PERMANENT INACTIVE"}
+
+    def row(my, master):
+        r = [None] * len(L.MASTER_COLUMNS)
+        r[L.MASTER_COLUMNS.index("MY SKU")], r[L.MASTER_COLUMNS.index("FINAL MY SKU")] = my, master
+        return r
+    assert F.statuses_of([row("A-1", "M-1"), row("N-1", "M-1"), row("N-1", "N-1"), row(None, None)], status) == [
+        "ACTIVE", "PERMANENT INACTIVE", "", ""]
+    sheets = [("MASTER SKU", ["X"], [], []), ("FABRIC CODE", ["SKU", "FABRCI CODE"], [["A-1", "D-9"], ["O-1", "D-7"], ["O-2", ""]], [((2, 1), (3, 1))])]
+    out, kept = F.fabric_sheet(sheets, fabric)
+    assert kept == 2 and out[1][2] == [["A-1", "D-1"], ["C-1", "D-3"], ["O-1", "D-7"], ["O-2", "D-7"]] and out[0] == sheets[0]
+
+
+def test_the_last_copy_is_used_when_google_is_down(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    import pytest
+    from ultron.workings.core import drive
+    from ultron.workings.master_sheet import status_sheet as F
+
+    class Folder:
+        http, copy = None, _status_file(tmp_path / "copy.xlsx", ["A-1"])
+
+        def download(self, name, dest):
+            return self.copy
+
+        def put(self, *a):
+            raise AssertionError("a copy is not saved over itself")
+
+    def down(self):
+        raise drive.DriveError("down")
+    monkeypatch.setenv("STATUS_SHEET_ID", "x")
+    monkeypatch.setattr(drive.DriveFile, "export_xlsx", down)
+    notes: list = []
+    assert F.read(tmp_path, Folder(), notes, True) == ({"A-1": "D-1"}, {"A-1": "ACTIVE"}) and "last copy" in notes[0]
+    now = datetime(2026, 12, 3, 12, tzinfo=timezone.utc)
+    assert F.being_edited((1, 1600), (1206, 1600), "2026-12-03T11:30:00.000Z", now)
+    assert not F.being_edited((262, 1600), (1206, 1600), "2026-12-03T10:30:00.000Z", now)       # left so: meant
+    assert not F.being_edited((1200, 1600), (1206, 1600), "2026-12-03T11:59:00.000Z", now)
+    Folder.copy = None
+    with pytest.raises(RuntimeError, match="nothing written"):
+        F.read(tmp_path, Folder(), [], True)

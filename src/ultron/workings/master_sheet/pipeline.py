@@ -20,7 +20,7 @@ import argparse
 import logging
 import shutil
 import tempfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 
@@ -30,12 +30,13 @@ from ..core.app import run_bot
 from ..core.config import num, output_dir
 from ..core.xlsx import ACCENT2_HEADER, write_sheets
 from . import legacy as L
-from . import portal_files
+from . import portal_files, status_sheet
 from .xlcompat import load_workbook
 
 log = logging.getLogger("bindal.master_sheet")
 
 REMARK = "REMARK"
+STATUS = "STATUS"          # the last column: ACTIVE / INACTIVE / PERMANENT INACTIVE (status_sheet.py)
 UNMAPPED = "UNMAPPED"
 INACTIVE = "INACTIVE"
 UNMANAGED = "UNMANAGED"
@@ -179,6 +180,25 @@ def drop_approved_prefixes(rows: list[list]) -> int:
     return changed
 
 
+def fill_from_omsguru(rows: list[list]) -> int:
+    """The SKU columns of a row whose seller SKU gives none (Cocoblu's are ASINs), from the SKU OMSGuru has it mapped to
+    (owner, 3 Dec 2026), when that is a sized SKU of a style in use (OUT OF STOCK, OOS NEW are not); how many rows. The
+    MASTER SKU sheet is applied after."""
+    my, size, final, final_my, product = (L.MASTER_COLUMNS.index(n) for n in (
+        "MY SKU", "SIZE SKU", "FINAL SKU", "FINAL MY SKU", "Product SkuCode (Reference Only)"))
+    used = {L.text(row[i]) for row in rows for i in (my, final_my)}
+    filled = 0
+    for row in rows:
+        if any(L.text(row[i]) for i in (my, size, final, final_my)):
+            continue
+        parsed = L.parse_and_clean(row[product])
+        if parsed and parsed.my_sku in used:
+            row[my] = row[final_my] = parsed.my_sku
+            row[size] = row[final] = parsed.normalized
+            filled += 1
+    return filled
+
+
 def new_prefixes(rows: list[list]) -> dict[str, tuple[int, str]]:
     """What looks like a brand prefix the code does not know: {prefix: (rows, a seller SKU)}, for the owner to approve. A
     first part of MY SKU that always starts the seller SKU too (a garment word such as DRESS also comes after FSH-), and
@@ -217,6 +237,7 @@ def update(existing: list[list], inputs: Path, supporting: Path, disabled=frozen
     width = len(L.MASTER_COLUMNS)
     rows = existing + new_rows + [list(r) + [None] * (width - len(r)) for r in parked]
     L.sync_product_reference(rows, oms_rows)
+    from_oms = fill_from_omsguru(rows)
     L.enforce_sku_rules(rows)
     L.apply_final_skus(rows, finals)
     L.apply_supporting_sheets(rows, supporting / "Fabric Code.xlsx", supporting / "Launch Dates.xlsx")
@@ -229,7 +250,7 @@ def update(existing: list[list], inputs: Path, supporting: Path, disabled=frozen
         row[lid] = L.listing_id_value(row[lid])
     counts = {"listings": len(rows), "existing": len(existing), "new": len(new_rows), "parked": len(parked),
               "unmapped": remarks.count(UNMAPPED), "unmanaged": remarks.count(UNMANAGED), "inactive": remarks.count(INACTIVE), "skipped": skipped, "ajio_brands": ajio_brands,
-              "prefixes": new_prefixes(rows),
+              "prefixes": new_prefixes(rows), "from_oms": from_oms,
               "oms": len(oms_rows), "combined": len(combined)}
     return {"rows": rows, "remarks": remarks, "combined": combined, "counts": counts}
 
@@ -282,9 +303,10 @@ def remarks_of(rows: list[list], oms_rows, combined=(), disabled=frozenset(), un
 
 
 def write(path: Path, result: dict, sheets) -> None:
-    """MASTER DATA (the tool's columns under the owner's names + REMARK), the owner's sheets."""
-    headers = [SHEET_NAME.get(c, c) for c in L.MASTER_COLUMNS] + [REMARK]
-    data = (row + [remark or None] for row, remark in zip(result["rows"], result["remarks"]))
+    """MASTER DATA (the tool's columns under the owner's names + REMARK, STATUS), the owner's sheets."""
+    headers = [SHEET_NAME.get(c, c) for c in L.MASTER_COLUMNS] + [REMARK, STATUS]
+    data = (row + [remark or None, status or None]
+            for row, remark, status in zip(result["rows"], result["remarks"], result["statuses"], strict=True))
     out = [(ms.SHEET, headers, data)]          # no PORTAL COMBINED any more (owner, 3 Dec 2026)
     out += [(name, h, rows) for name, h, rows, _ in sheets]
     write_sheets(path, out, header_format=ACCENT2_HEADER, freeze=True, autofilter=True, date_format="mm-dd-yy",
@@ -292,6 +314,7 @@ def write(path: Path, result: dict, sheets) -> None:
 
 
 def run(args) -> int:
+    from ..core.drive import DriveFile, agent_folder
     work = Path(tempfile.mkdtemp(prefix="master_sheet_"))
     inputs, supporting = work / "input", work / "supporting"
     inputs.mkdir()
@@ -303,13 +326,15 @@ def run(args) -> int:
     elif args.no_upload:
         src = ms.download(work / "drive")
     else:
-        from ..core.drive import DriveFile, agent_folder
         folder = agent_folder(ms.FOLDER)
         target = DriveFile(folder.children()[ms.FILE]["id"], folder.http)
         src = target.download(work / "drive" / ms.FILE, need_edit=True)
     base = Path(args.base) if args.base else src
     existing = master_rows(base)
     sheets = own_sheets(Path(args.sheets) if args.sheets else src)
+    fabric, status = status_sheet.read(work, agent_folder(ms.FOLDER), notes, save=target is not None,
+                                       known_codes=sum(len(rows) for name, _, rows, _ in sheets if name == status_sheet.FABRIC))
+    sheets, own_codes = status_sheet.fabric_sheet(sheets, fabric)
     supporting_files(sheets, supporting, notes)
     log.info("%s: %d MASTER DATA rows (from %s), owner's sheets %s", ms.FILE, len(existing), base.name,
              [s[0] for s in sheets])
@@ -323,14 +348,15 @@ def run(args) -> int:
             if f.is_file():
                 shutil.copy2(f, inputs / f.name)
     else:
-        from ..core.drive import agent_folder
         portal = agent_folder(ms.FOLDER, ms.PORTAL_FOLDER, create=True)
         files = portal_inputs(inputs, notes, portal)
         fresh = portal_files.refresh(inputs, notes, portal if target is not None else None)
         disabled, unmanaged = omsguru_export(inputs)
         log.info("Channels disabled in OMSGuru (no new rows): %s", sorted(disabled))
     result = update(existing, inputs, supporting, disabled, unmanaged)
+    result["statuses"] = status_sheet.statuses_of(result["rows"], status)
     counts = result["counts"]
+    counts.update(status=Counter(result["statuses"]), fabric=len(fabric), own_codes=own_codes)
     # a short export would mark most of the sheet UNMAPPED: OMSGuru's listings against the sheet's rows
     if counts["oms"] < num("MASTER_SHEET_MIN_SHARE", 0.7) * max(len(existing), 1):
         raise RuntimeError(f"OMSGuru gave {counts['oms']:,} listings, the sheet has {len(existing):,}: too few to "
@@ -365,9 +391,14 @@ def message(c: dict, files: list[str], notes: list[str], now: datetime, fresh=()
              f"Marked UNMANAGED (on OMSGuru's UnManaged tab): {c['unmanaged']:,}",
              f"Marked INACTIVE (not in OMSGuru, off on the portal): {c['inactive']:,}",
              f"Not added (channel disabled in OMSGuru): {c['skipped']:,}",
+             *([f"SKUs filled from OMSGuru (the seller SKU gives none): {c['from_oms']:,}"] if c["from_oms"] else []),
              f"AJIO brands set from the brand files: {c['ajio_brands']:,}",
              *(f"❓ New SKU prefix? {p}- ({n:,} rows, e.g. {sku}). Not removed until you approve it"
                for p, (n, sku) in c["prefixes"].items()),
+             "STATUS: " + ", ".join(f"{s} {c['status'][s]:,}" for s in status_sheet.STATUSES)
+             + f", in no tab {c['status']['']:,}",
+             f"Fabric codes from the Google Sheet: {c['fabric']:,}"
+             + (f" (+{c['own_codes']} only in {ms.FILE}, kept)" if c["own_codes"] else ""),
              f"PORTAL SHEET files: {len(files)}",
              f"Fresh from the portals: {', '.join(fresh) or 'none'}"]
     lines += notes

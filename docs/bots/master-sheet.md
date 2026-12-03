@@ -74,3 +74,15 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
   **A prefix is added only after the owner approves it**: each run looks for new ones (`new_prefixes`) and asks in Telegram.
   Kept as the tool has it: a prefix before a bare number (SER-4-1-L), where only a number would be left, and a MASTER SKU
   already corrected in the sheet (LF-1 -> FS-1, E-38-NEW -> E-38).
+* **A row whose seller SKU gives no SKU** (Cocoblu's are ASINs; owner, 3 Dec 2026) takes the SKU OMSGuru has it mapped to, when
+  that is a sized SKU of a style in use (`fill_from_omsguru`); one on a dummy SKU (OUT OF STOCK, OOS NEW) stays blank.
+* **ACTIVE INACTIVE SHEET** (the owner's Google Sheet, secret `STATUS_SHEET_ID`, read only; owner, 3 Dec 2026;
+  `master_sheet/status_sheet.py`), read each run:
+  * its FABRIC CODE tab is the workbook's FABRIC CODE sheet: **edit the codes in Google, not in MasterSheet.xlsx**. A SKU only the
+    workbook had keeps its code at the end of the sheet (19 on 3 Dec).
+  * its ACTIVE / INACTIVE / PERMANENT INACTIVE tabs give **STATUS**, MASTER DATA's last column: of the MY SKU, else of the MASTER
+    STYLE CODE; blank when in none. A SKU in two tabs takes the first of these and is named in Telegram. REMARK is something
+    else (the listing in OMSGuru / on the portal).
+  * a copy is kept as `AGENT WORK/MASTER SHEET/ACTIVE INACTIVE SHEET.xlsx`: used, and said so, when Google or a tab cannot be
+    read, or when the sheet holds under 70% of the codes or statuses it had and was changed within the hour (a tab cleared to paste
+    a new list). A smaller list left for over an hour counts as meant.
