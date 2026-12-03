@@ -108,18 +108,20 @@ def supporting_files(sheets, folder: Path, notes: list[str]) -> None:
                      merges={"Sheet1": merges})
 
 
-def portal_inputs(folder: Path, notes: list[str]) -> list[str]:
-    """The files in AGENT WORK/MASTER SHEET/PORTAL SHEET, into the tool's input/ folder; their names."""
-    from ..core.drive import agent_folder
-    portal = agent_folder(ms.FOLDER, ms.PORTAL_FOLDER, create=True)
+def portal_inputs(folder: Path, notes: list[str], portal) -> list[str]:
+    """The files in PORTAL SHEET (the Drive folder), into the tool's input/ folder; their names. An owner's file that a
+    fresh one saved there replaces is not read."""
     names = []
-    for name, meta in sorted(portal.children().items()):
+    children = portal.children()
+    for name, meta in sorted(children.items()):
+        if portal_files.superseded(name, children):
+            continue
         if Path(name).suffix.lower() not in L.SUPPORTED_PORTAL_SUFFIXES | {".zip"}:
             continue
         try:
             got = portal.cached(name, folder, meta)
-            if got and got.name != name:
-                shutil.move(got, folder / name)
+            if got and got.name != portal_files.input_name(name):
+                shutil.move(got, folder / portal_files.input_name(name))
             names.append(name)
         except Exception as exc:  # noqa: BLE001 - the other files still count
             notes.append(f"PORTAL SHEET {name} not read: {str(exc)[:80]}")
@@ -174,13 +176,14 @@ def update(existing: list[list], inputs: Path, supporting: Path, disabled=frozen
     L.apply_final_skus(rows, finals)
     L.apply_supporting_sheets(rows, supporting / "Fabric Code.xlsx", supporting / "Launch Dates.xlsx")
     L.fill_derived_columns(rows, inputs, colors)
+    ajio_brands = portal_files.set_ajio_brands(rows, portal_files.ajio_brands(inputs))
     combined, _ = L.combined_portal_rows(inputs, colors)
     remarks = remarks_of(rows, oms_rows, combined, disabled, unmanaged)
     lid = L.MASTER_COLUMNS.index("Channel Listing Id")
     for row in rows:
         row[lid] = L.listing_id_value(row[lid])
     counts = {"listings": len(rows), "existing": len(existing), "new": len(new_rows), "parked": len(parked),
-              "unmapped": remarks.count(UNMAPPED), "unmanaged": remarks.count(UNMANAGED), "inactive": remarks.count(INACTIVE), "skipped": skipped,
+              "unmapped": remarks.count(UNMAPPED), "unmanaged": remarks.count(UNMANAGED), "inactive": remarks.count(INACTIVE), "skipped": skipped, "ajio_brands": ajio_brands,
               "oms": len(oms_rows), "combined": len(combined)}
     return {"rows": rows, "remarks": remarks, "combined": combined, "counts": counts}
 
@@ -265,7 +268,7 @@ def run(args) -> int:
     log.info("%s: %d MASTER DATA rows (from %s), owner's sheets %s", ms.FILE, len(existing), base.name,
              [s[0] for s in sheets])
 
-    files = portal_inputs(inputs, notes) if not args.inputs else []
+    files: list[str] = []
     disabled: set[str] = set()
     unmanaged: list[tuple] = []
     fresh: list[str] = []
@@ -274,7 +277,10 @@ def run(args) -> int:
             if f.is_file():
                 shutil.copy2(f, inputs / f.name)
     else:
-        fresh = portal_files.refresh(inputs, notes)
+        from ..core.drive import agent_folder
+        portal = agent_folder(ms.FOLDER, ms.PORTAL_FOLDER, create=True)
+        files = portal_inputs(inputs, notes, portal)
+        fresh = portal_files.refresh(inputs, notes, portal if target is not None else None)
         disabled, unmanaged = omsguru_export(inputs)
         log.info("Channels disabled in OMSGuru (no new rows): %s", sorted(disabled))
     result = update(existing, inputs, supporting, disabled, unmanaged)
@@ -313,6 +319,7 @@ def message(c: dict, files: list[str], notes: list[str], now: datetime, fresh=()
              f"Marked UNMANAGED (on OMSGuru's UnManaged tab): {c['unmanaged']:,}",
              f"Marked INACTIVE (not in OMSGuru, off on the portal): {c['inactive']:,}",
              f"Not added (channel disabled in OMSGuru): {c['skipped']:,}",
+             f"AJIO brands set from the brand files: {c['ajio_brands']:,}",
              f"PORTAL SHEET files: {len(files)}",
              f"Fresh from the portals: {', '.join(fresh) or 'none'}"]
     lines += notes

@@ -98,13 +98,14 @@ def test_fresh_flipkart_file_is_read_by_the_tool_and_replaces_the_owners(tmp_pat
 
     monkeypatch.setattr(F.clients, "flipkart", Client)
     monkeypatch.setattr(F, "ACCOUNTS", {"MAIN": 1})
+    monkeypatch.setattr(F, "ajio", lambda out: (_ for _ in ()).throw(RuntimeError("down")))
     monkeypatch.setattr(F, "listings_report", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
     (tmp_path / "FLIPKART-ARCHIVE.xls").write_bytes(b"old")
     (tmp_path / "MYNTRA-LISTING-MAIN.csv").write_bytes(b"old")
     notes = []
     assert F.refresh(tmp_path, notes) == ["Flipkart 2"]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["FLIPKART-LISTINGS.xls", "MYNTRA-LISTING-MAIN.csv"]
-    assert len(notes) == 1 and "Myntra MAIN" in notes[0]
+    assert len(notes) == 2 and "AJIO" in notes[0] and "Myntra MAIN" in notes[1]
     rows, _ = L.combined_portal_rows(tmp_path)
     assert [(r[3], r[-1]) for r in rows if r[0] == "FLIPKART"] == [("LSTACTIVE", "ACTIVE"), ("LSTINACTIVATED_BY_FLIPKART", "BLOCKED")]
 
@@ -135,3 +136,41 @@ def test_master_sku_sheet_reads_the_old_and_the_renamed_columns(tmp_path):
         P.supporting_files([("MASTER SKU", head, rows, [])], folder, [])
         got = L.FinalSkus(folder / "Final Sku Sheet.xlsx")
         assert got.by_size == {"A-1-L": ("TOP-1-L", "TOP-1")} and got.by_family == {"A-1": "TOP-1"}
+
+
+def test_ajio_brand_is_the_one_whose_file_has_the_listing(tmp_path, monkeypatch):
+    from ultron.workings.master_sheet import portal_files as F
+
+    def listing(code, brand):
+        return {"jioCode": code, "ean": code, "sellerStyleCode": "E-18", "sellerSKU": "E-18-M", "tradeDiscount": 60,
+                "product": {"size": "M", "color": "Blue", "mrp": "999", "style": {"brand": brand, "hsn": "61"}}}
+
+    class Client:
+        def listings(self):
+            return [listing("1", "FASHFUN CLOTHING"), listing("2", "Fyre Rose"), listing("3", "LEIA")]
+
+    class Drive:
+        saved: list = []
+
+        def put(self, path, mime):
+            self.saved.append(path.name)
+
+    monkeypatch.setattr(F.clients, "ajio", Client)
+    monkeypatch.setattr(F, "flipkart", lambda out: (_ for _ in ()).throw(RuntimeError("down")))
+    monkeypatch.setattr(F, "ACCOUNTS", {})
+    (tmp_path / "AJIO-INV-LEIA.xlsx").write_bytes(b"old")
+    assert F.refresh(tmp_path, [], Drive()) == ["AJIO 3"]
+    files = ["AJIO-LISTING-FASHFUN.xlsx", "AJIO-LISTING-FYRE-ROSE.xlsx", "AJIO-LISTING-LEIA.xlsx"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == files == Drive.saved
+    assert F.ajio_brands(tmp_path) == {"1": "Fashfun", "2": "Fyre Rose", "3": "LEIA"}
+    rows = [_row("x", 1, "AJIO API"), _row("x", 2, "AJIO API"), _row("x", 3, "MYNTRA"), _row("x", 9, "AJIO API")]
+    rows[0][3] = "Serein"
+    assert F.set_ajio_brands(rows, F.ajio_brands(tmp_path)) == 2 and [r[3] for r in rows] == ["Fashfun", "Fyre Rose", None, None]
+    assert [r[3] for r in L.combined_portal_rows(tmp_path)[0]] == ["1", "2", "3"]
+
+
+def test_the_owners_files_are_not_read_once_fresh_ones_are_saved():
+    from ultron.workings.master_sheet.portal_files import superseded
+    names = {"FLIPKART-ARCHIVE.xls", "FLIPKART-LISTINGS.xlsx", "AJIO-INV-LEIA.xlsx", "AMAZON-LISTING.txt"}
+    assert [n for n in sorted(names) if superseded(n, names)] == ["FLIPKART-ARCHIVE.xls"]
+    assert superseded("AJIO-INV-LEIA.xlsx", names | {"AJIO-LISTING-LEIA.xlsx"})

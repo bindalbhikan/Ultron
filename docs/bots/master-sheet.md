@@ -58,9 +58,13 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
 * **Channels Disabled in OMSGuru** (Ajio, LimeRoad, Snapdeal, Amazon Direct Fulfillment on 3 Dec 2026, read each run from
   its channel list): their listings are not added; rows already in the sheet stay. An empty channel list fails the run.
   In any other channel a row deleted by hand comes back while OMSGuru or a PORTAL SHEET file carries it.
-* **Fresh portal files** (owner, 3 Dec 2026; `master_sheet/portal_files.py`), read each run in place of the owner's copies,
-  in the run's own input/ folder only (PORTAL SHEET on Drive is not changed): Flipkart's listings of every state
-  (`FLIPKART-LISTINGS.xls` instead of FLIPKART-ACTIVE / FLIPKART-ARCHIVE) and each Myntra account's listings report of today
-  or yesterday (`core/myntra_listings.py`, the job myntra-reports makes at 9:30 AM; never asked for here). One that fails or
-  is incomplete leaves the PORTAL SHEET copy in use, named in Telegram. Still the owner's files, put there by hand: AJIO
-  inventory, Amazon, Meesho, Nykaa, Cocoblu, Snapdeal, the MYNTRA-STYLE files (colour): no download known for the bot yet.
+* **Fresh portal files** (owner, 3 Dec 2026; `master_sheet/portal_files.py`), read each run and **saved in PORTAL SHEET**:
+  * Flipkart's listings of every state: `FLIPKART-LISTINGS.xlsx` (read instead of the owner's FLIPKART-ACTIVE / -ARCHIVE .xls).
+  * AJIO's active listings, one file per brand: `AJIO-LISTING-<BRAND>.xlsx` (read instead of the owner's AJIO-INV files, which
+    stay as they are: AJIO's list has no stock, theirs has). `AjioClient.listings`.
+  * Each Myntra account's listings report of today or yesterday: `MYNTRA-LISTING-<ACCOUNT>.csv`, replaced
+    (`core/myntra_listings.py`, the job myntra-reports makes at 9:30 AM; never asked for here).
+  * One that fails or is incomplete leaves the copy in PORTAL SHEET in use, named in Telegram. A test run saves none.
+  * Still the owner's files, put there by hand: Amazon, Meesho, Nykaa, Cocoblu, Snapdeal, the MYNTRA-STYLE files (colour).
+* **AJIO's Brand** (owner, 3 Dec 2026): the brand whose AJIO file has the listing's JioCode, over whatever Brand the row had
+  (the tool only knows an SKU prefix there). On 3 Dec AJIO's own brand and the owner's file names agreed on all 15,953 SKUs.

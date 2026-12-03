@@ -68,6 +68,11 @@ here is a secret. Each section ends with the lessons that cost a run to learn.
   Direct downloads — nothing to reuse or wait for.
 * RTV `Return Type` also uses `SELF_SHIP_WITHOUT_SHIPPING_CHARGE` for customer returns (seen in
   Oct-Nov 2026). Treat it like `SELF_SHIP`, with positive Return QTY and the order month's return window.
+* Listings (`listings`, the MasterSheet): `GET /malekith/api/inventory/AJIO?sellerId&page&size&sapId&pobId&businessModel=B2C&productType=STYLE&status=ACTIVE`,
+  **100 a page at most** (more: HTTP 500 after ~15 s), `result.totalElements` / `last`; per size: jioCode, ean, sellerSKU,
+  sellerStyleCode, tradeDiscount, product.size / color / mrp / style.brand / style.hsn. No stock in it (pobATP `{}`). The dashboard's
+  `POST /malekith/vision/v1/dashboard/dropship/inventory/pob/{pob}/report?dohBucket=allInventory` gave currentStock null on every
+  row and stops at 10,000. `.../updateInventory` beside it **changes the stock**: never called.
 * SPF tickets (list, detail, comment, create) — used by the AJIO SPF bot.
 
 ## Flipkart Seller Hub — `portals/flipkart.py`

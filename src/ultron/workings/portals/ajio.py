@@ -26,6 +26,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36")
 POB_IDS = ("DV00348890", "DV00316239")
 STORE_NAMES = {"DV00348890": "Fashfun - 394210", "DV00316239": "FASHFUN CLOTHING - 394210"}
+SAP_ID = "394210"
 CONTACT_NO = "9898896895"
 ASSIGNMENT_GROUP = "Primary_B2C"
 
@@ -179,6 +180,37 @@ class AjioClient:
         if r.status_code != 200 or "spreadsheet" not in r.headers.get("content-type", ""):
             raise AjioError(f"Order report download failed: HTTP {r.status_code} {r.text[:200]}")
         return r.content
+
+
+    # ------------------------------------------------------------ listings
+    def listings(self, status: str = "ACTIVE", size: int = 100) -> list[dict]:
+        """Every B2C listing (one per size) as the portal's Inventory page reads it: jioCode, ean, sellerStyleCode,
+        sellerSKU, tradeDiscount, product (size, color, mrp, style: brand, hsn ...). 100 a page is the most it gives. It
+        holds no stock (pobATP is empty). Raises unless every listing was read."""
+        rows: dict[str, dict] = {}
+        total = None
+        for _ in range(3):              # a listing added while reading moves the pages: read again and merge
+            page = 0
+            while True:
+                r = self._req("GET", "/malekith/api/inventory/AJIO", headers={
+                    "Accept": "application/json, text/plain, */*", "X-Tenant": "AJIO"}, params={
+                    "sellerId": self.seller_id, "page": page, "size": size, "sapId": SAP_ID, "pobId": ",".join(POB_IDS),
+                    "businessModel": "B2C", "productType": "STYLE", "status": status})
+                if r.status_code != 200:
+                    raise AjioError(f"AJIO listings: HTTP {r.status_code} {r.text[:200]}")
+                result = http.json_of(r).get("result") or {}
+                got = result.get("content") or []
+                total = result.get("totalElements", total)
+                rows.update((x["jioCode"], x) for x in got)
+                page += 1
+                if not got or result.get("last"):
+                    break
+            if total is not None and len(rows) >= total:
+                break
+        if not rows or len(rows) != total:
+            raise AjioError(f"AJIO listings: read {len(rows)} of {total}")
+        log.info("AJIO %s listings: %d", status, len(rows))
+        return list(rows.values())
 
     # ------------------------------------------------------------ tickets
     def ticket_list(self, start: date, end: date, size: int = 200) -> list[dict]:
