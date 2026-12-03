@@ -29,7 +29,7 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
 * **The one rule on top** (owner): a listing in OMSGuru's export stays in MASTER DATA, also one the tool used to park
   in `output/new_unmapped_listings.xlsx` for having no sized SKU (944 on 26 Nov 2026); a listing OMSGuru does not
   carry (found as the tool finds it: Channel Name + Channel Listing Id, else + Channel Listing SKU Code) is kept and
-  marked `UNMAPPED` in **REMARK** (27,978 on 26 Nov 2026). Nothing else: no brand guessing, INFERRED BRAND, NEED DATA,
+  marked in **REMARK** (UNMAPPED / INACTIVE, see REMARK below). Nothing else: no brand guessing, INFERRED BRAND, NEED DATA,
   UNMAPPED / REMOVED LISTINGS sheets any more.
 * Sheets: MASTER DATA (the tool's 21 columns, FINAL SKU / FINAL MY SKU under the owner's names MASTER SKU / MASTER
   STYLE CODE, + REMARK), PORTAL COMBINED (the tool's every-portal sheet), then the owner's sheets cell for cell with
@@ -48,3 +48,12 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
   First run on it (27 Nov, live): 168,127 listings (104 new, 944 without a sized SKU), OMSGuru 138,997, UNMAPPED
   27,951. FLIPKART-ARCHIVE.xls, SNAPDEAL-CATALOG.xlsx and MEESHO-EXPORT were copied from the tool's input/ to
   PORTAL SHEET (the tool read them, PORTAL SHEET did not have them). OMSGuru's export needs a warehouse chosen first.
+* 28 Nov 2026: the owner renamed the MASTER SKU sheet's columns (SIZE SKU / MY SKU / MASTER STYLE CODE are now NEW SKU /
+  NEW STYLE / MASTER STYLE, plus two SIZE columns), and every run from 29 Nov to 3 Dec failed with "Final Sku Sheet.xlsx
+  is missing column(s)". Both sets of names are read now (`SUPPORTING` in `pipeline.py`); the sheet itself is kept as is.
+* **REMARK** (owner, 3 Dec 2026), for a listing OMSGuru's export does not carry under its channel: blank when it has the
+  same listing id under another channel of that portal (not a disabled one), `INACTIVE` when the portal's files have it
+  only as not live (or no file has it and its OMSGuru SKU says DELIST), else `UNMAPPED` = still to be mapped in OMSGuru.
+* **Channels Disabled in OMSGuru** (Ajio, LimeRoad, Snapdeal, Amazon Direct Fulfillment on 3 Dec 2026, read each run from
+  its channel list): their listings are not added; rows already in the sheet stay. An empty channel list fails the run.
+  In any other channel a row deleted by hand comes back while OMSGuru or a PORTAL SHEET file carries it.

@@ -5,8 +5,9 @@ OMSGuru mapping tool (legacy.py = G:/My Drive/BINDAL EXPORTS/OMSGURU MAPPING/upd
 Its input/ folder = the files in AGENT WORK/MASTER SHEET/PORTAL SHEET + OMSGuru's channel listing mapping export,
 pulled fresh; its supporting/ files = the owner's sheets in the workbook (MASTER SKU = Final Sku Sheet, FABRIC CODE,
 LAUNCH DATE & SIZE COUNT). The one rule on top (owner): a listing in OMSGuru's export stays in MASTER DATA (also one
-the tool used to park for having no sized SKU); a listing not in it is kept and marked UNMAPPED in REMARK. Nothing
-else. The workbook is written anew (xlsxwriter): MASTER DATA, PORTAL COMBINED, then the owner's sheets cell for cell
+the tool used to park for having no sized SKU); a listing not in it is kept and marked in REMARK (3 Dec 2026): UNMAPPED
+= still to be mapped, INACTIVE = off on the portal / delisted, blank = OMSGuru has the same listing id under another
+channel of that portal. Listings of a channel Disabled in OMSGuru are not added (rows already there stay). Nothing else. The workbook is written anew (xlsxwriter): MASTER DATA, PORTAL COMBINED, then the owner's sheets cell for cell
 with their merged cells. Drive keeps the old versions. Every working reads the file through workings/core/master_sheet.py.
 
 No sheet on a guess: OMSGuru's export failing, empty, or far smaller than the sheet (MASTER_SHEET_MIN_SHARE, 0.7)
@@ -34,10 +35,15 @@ log = logging.getLogger("bindal.master_sheet")
 
 REMARK = "REMARK"
 UNMAPPED = "UNMAPPED"
+INACTIVE = "INACTIVE"
+OFF = {"INACTIVE", "DEACTIVE", "NO"}       # the portal files' Status of a listing that is not live (NO: Snapdeal)
 # the owner's names for the tool's two FINAL columns (24 Nov 2026), and its supporting files
 SHEET_NAME = {"FINAL SKU": "MASTER SKU", "FINAL MY SKU": "MASTER STYLE CODE"}
 TOOL_NAME = {v: k for k, v in SHEET_NAME.items()}
-SUPPORTING = {"MASTER SKU": ("Final Sku Sheet.xlsx", {"MASTER SKU": "FINAL SIZE SKU", "MASTER STYLE CODE": "FINAL MY SKU"}),
+# (28 Nov 2026 the owner renamed the MASTER SKU sheet's columns: NEW STYLE / NEW SKU / MASTER STYLE; both sets are read)
+SUPPORTING = {"MASTER SKU": ("Final Sku Sheet.xlsx", {"MASTER SKU": "FINAL SIZE SKU", "MASTER STYLE CODE": "FINAL MY SKU",
+                                                      "NEW SKU": "SIZE SKU", "NEW STYLE": "MY SKU",
+                                                      "MASTER STYLE": "FINAL MY SKU"}),
               "FABRIC CODE": ("Fabric Code.xlsx", {}),
               "LAUNCH DATE & SIZE COUNT": ("Launch Dates.xlsx", {})}
 OWN_SHEETS = ("MASTER SKU", "FABRIC CODE", "LAUNCH DATE & SIZE COUNT")
@@ -117,9 +123,19 @@ def portal_inputs(folder: Path, notes: list[str]) -> list[str]:
     return names
 
 
-def omsguru_export(folder: Path) -> Path:
-    """OMSGuru's channel listing mapping export (every mapped listing, every channel), pulled fresh."""
+def disabled_channels(channels: list[dict]) -> set[str]:
+    """The tool's names of the channels Disabled in OMSGuru (a name also on a channel not Disabled is not one)."""
+    if not channels:
+        raise RuntimeError("OMSGuru's channel list came back empty (nothing written)")
+    off = {L.channel_label(c["channel"]) for c in channels if c["status"].upper() == "DISABLED"}
+    return off - {L.channel_label(c["channel"]) for c in channels if c["status"].upper() != "DISABLED"}
+
+
+def omsguru_export(folder: Path) -> set[str]:
+    """OMSGuru's channel listing mapping export (every mapped listing, every channel), pulled fresh into the folder;
+    gives the channels Disabled in OMSGuru."""
     client = clients.omsguru()
+    disabled = disabled_channels(client.channels(every=True))
     warehouses = list(client.warehouses())     # the export form shows only once a warehouse is chosen
     if warehouses:
         client.set_warehouse(warehouses[0])
@@ -128,15 +144,18 @@ def omsguru_export(folder: Path) -> Path:
         raise RuntimeError("OMSGuru's channel listing export came back empty (nothing written)")
     path = folder / ("OMSGURU-MAPPING.zip" if data[:2] == b"PK" else "omsguru-channel_listing_mapping.csv")
     path.write_bytes(data)
-    return path
+    return disabled
 
 
-def update(existing: list[list], inputs: Path, supporting: Path) -> dict:
-    """The tool's run (update_master.main), step for step, plus the owner's rule: parked rows (in OMSGuru, no sized
-    SKU) join MASTER DATA, a row OMSGuru does not carry is UNMAPPED. {rows, remarks, combined, counts}."""
+def update(existing: list[list], inputs: Path, supporting: Path, disabled=frozenset()) -> dict:
+    """The tool's run (update_master.main), step for step, plus the owner's rules: parked rows (in OMSGuru, no sized
+    SKU) join MASTER DATA, no new row of a disabled channel, REMARK (remarks_of). {rows, remarks, combined, counts}."""
     finals = L.FinalSkus(supporting / "Final Sku Sheet.xlsx")
     mapped, oms_rows = L.resolve_listings(inputs)
     new_rows, parked = L.build_master_rows(mapped, existing, finals)
+    found = len(new_rows) + len(parked)
+    new_rows, parked = ([r for r in part if L.channel_label(r[2]) not in disabled] for part in (new_rows, parked))
+    skipped = found - len(new_rows) - len(parked)
     colors = L.ColorIndex(inputs)
     L.refresh_mapped_columns(existing, mapped)
     width = len(L.MASTER_COLUMNS)
@@ -147,29 +166,49 @@ def update(existing: list[list], inputs: Path, supporting: Path) -> dict:
     L.apply_supporting_sheets(rows, supporting / "Fabric Code.xlsx", supporting / "Launch Dates.xlsx")
     L.fill_derived_columns(rows, inputs, colors)
     combined, _ = L.combined_portal_rows(inputs, colors)
-    remarks = unmapped(rows, oms_rows)
+    remarks = remarks_of(rows, oms_rows, combined, disabled)
     lid = L.MASTER_COLUMNS.index("Channel Listing Id")
     for row in rows:
         row[lid] = L.listing_id_value(row[lid])
     counts = {"listings": len(rows), "existing": len(existing), "new": len(new_rows), "parked": len(parked),
-              "unmapped": sum(1 for r in remarks if r), "oms": len(oms_rows), "combined": len(combined)}
+              "unmapped": remarks.count(UNMAPPED), "inactive": remarks.count(INACTIVE), "skipped": skipped,
+              "oms": len(oms_rows), "combined": len(combined)}
     return {"rows": rows, "remarks": remarks, "combined": combined, "counts": counts}
 
 
-def unmapped(rows: list[list], oms_rows) -> list[str]:
-    """REMARK per row: UNMAPPED when OMSGuru's export does not carry the listing, found as the tool finds a row in
-    it (sync_product_reference): Channel Name + Channel Listing Id, else Channel Name + Channel Listing SKU Code."""
-    ids, codes = set(), defaultdict(int)
+def _portal(channel) -> str:
+    """The portal of a channel: MYNTRA PPMP -> MYNTRA, AMAZON FLEX -> AMAZON."""
+    return (L.channel_label(channel).split() or [""])[0]
+
+
+def remarks_of(rows: list[list], oms_rows, combined=(), disabled=frozenset()) -> list[str]:
+    """REMARK per row. Blank: OMSGuru's export carries the listing, found as the tool finds a row in it
+    (sync_product_reference): Channel Name + Channel Listing Id, else Channel Name + Channel Listing SKU Code; or it
+    carries the same listing id under another channel of that portal that is not disabled. Else INACTIVE when the
+    portal's files have the listing only as not live, or none has it and its OMSGuru SKU says DELIST. Else UNMAPPED."""
+    ids, codes, elsewhere = set(), set(), set()
     for _row, channel_sku, listing_id, channel, _product in oms_rows:
         label = L.channel_label(channel)
         ids.add(L.row_key(label, listing_id))
         if L.text(channel_sku):
-            codes[(label, L.text(channel_sku).upper())] += 1
+            codes.add((label, L.text(channel_sku).upper()))
+        if L.text(listing_id) and label not in disabled:
+            elsewhere.add((_portal(label), L.text(listing_id)))
+    portal, lid, status = (L.COMBINED_COLUMNS.index(c) for c in ("Portal", "Listing / SKU ID", "Status"))
+    states = defaultdict(set)
+    for r in combined:
+        states[(_portal(r[portal]), L.text(r[lid]))].add(L.text(r[status]).upper())
+    product = L.MASTER_COLUMNS.index("Product SkuCode (Reference Only)")
     out = []
     for row in rows:
         key = L.row_key(row[2], row[1])
-        found = key in ids or (L.text(row[0]) and (key[0], L.text(row[0]).upper()) in codes)
-        out.append("" if found else UNMAPPED)
+        place = (_portal(row[2]), key[1])
+        if key in ids or (L.text(row[0]) and (key[0], L.text(row[0]).upper()) in codes) or place in elsewhere:
+            out.append("")
+            continue
+        seen = states.get(place)
+        off = seen <= OFF if seen else L.text(row[product]).upper().startswith("DELIST")
+        out.append(INACTIVE if off else UNMAPPED)
     return out
 
 
@@ -207,13 +246,15 @@ def run(args) -> int:
              [s[0] for s in sheets])
 
     files = portal_inputs(inputs, notes) if not args.inputs else []
+    disabled: set[str] = set()
     if args.inputs:
         for f in Path(args.inputs).iterdir():
             if f.is_file():
                 shutil.copy2(f, inputs / f.name)
     else:
-        omsguru_export(inputs)
-    result = update(existing, inputs, supporting)
+        disabled = omsguru_export(inputs)
+        log.info("Channels disabled in OMSGuru (no new rows): %s", sorted(disabled))
+    result = update(existing, inputs, supporting, disabled)
     counts = result["counts"]
     # a short export would mark most of the sheet UNMAPPED: OMSGuru's listings against the sheet's rows
     if counts["oms"] < num("MASTER_SHEET_MIN_SHARE", 0.7) * max(len(existing), 1):
@@ -245,7 +286,9 @@ def message(c: dict, files: list[str], notes: list[str], now: datetime) -> str:
              f"MASTER DATA: {c['listings']:,} listings ({c['new'] + c['parked']:,} new, "
              f"{c['parked']:,} of them without a sized SKU)",
              f"OMSGuru export: {c['oms']:,} listings",
-             f"Marked UNMAPPED (not in OMSGuru): {c['unmapped']:,}",
+             f"Marked UNMAPPED (to be mapped in OMSGuru): {c['unmapped']:,}",
+             f"Marked INACTIVE (not in OMSGuru, off on the portal): {c['inactive']:,}",
+             f"Not added (channel disabled in OMSGuru): {c['skipped']:,}",
              f"PORTAL SHEET files: {len(files)}"]
     lines += notes
     lines.append(f"📁 Drive: AGENT WORK / {ms.FOLDER} / {ms.FILE}")

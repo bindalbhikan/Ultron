@@ -23,3 +23,6 @@ Updated: 2 Dec 2026.
   merges (194 fabric codes) restored from the owner's 24 Nov Drive version.
 - Base: the Drive MASTER DATA is reset to the old tool's MasterSheet (26 Nov 12:17 run) with `--base` / `--sheets`.
 - Durable implementation notes: .serena/memories/workings/core.md; product docs: docs/bots/master-sheet.md.
+- MasterSheet (3 Dec): runs failed since 29 Nov on the MASTER SKU sheet's renamed columns; pipeline.py reads both sets.
+  REMARK now UNMAPPED / INACTIVE / blank (mapped under another channel of the portal); channels Disabled in OMSGuru get
+  no new rows. No-upload run OK: 120,728 listings, 141 UNMAPPED, 6,563 INACTIVE, 22,835 not added.

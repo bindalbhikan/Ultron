@@ -41,8 +41,28 @@ def test_a_listing_not_in_omsguru_is_unmapped():
     rows = [_row("E-18-M", "111", "MYNTRA PPMP"),          # by listing id
             _row("b0x", "999", "AMAZON"),                 # listing id gone, its SKU code still there
             _row("E-20-S", "555", "FLIPKART")]            # only on the portal / old: UNMAPPED
-    assert P.unmapped(rows, [(i, s, lid, L.CHANNEL_ENTITY_PREFIX.sub("", c), p) for i, s, lid, c, p in oms]) == \
+    assert P.remarks_of(rows, [(i, s, lid, L.CHANNEL_ENTITY_PREFIX.sub("", c), p) for i, s, lid, c, p in oms]) == \
         ["", "", "UNMAPPED"]
+
+
+def test_remark_tells_mapped_elsewhere_inactive_and_to_be_mapped():
+    oms = [(2, "a", "111", "Myntra DressBerry CC", "A"), (3, "b", "B0X", "Amazon Direct Fulfillment", "B")]
+    def portal(name, lid, status):
+        r = [""] * len(L.COMBINED_COLUMNS)
+        r[0], r[L.COMBINED_COLUMNS.index("Listing / SKU ID")], r[L.COMBINED_COLUMNS.index("Status")] = name, lid, status
+        return r
+    combined = [portal("FLIPKART", "LST1", "INACTIVE"), portal("AMAZON", "Z1", "Active"), portal("AMAZON", "Z1", "Inactive")]
+    rows = [_row("x", 111, "MYNTRA PPMP"), _row("x", 111, "AJIO API"), _row("x", "LST1", "FLIPKART"),
+            _row("x", "Z1", "AMAZON"), _row("x", "Z2", "AMAZON"), _row("x", "B0X", "AMAZON")]
+    for i in (3, 4):
+        rows[i][L.MASTER_COLUMNS.index("Product SkuCode (Reference Only)")] = "DELIST AZ1"
+    assert P.remarks_of(rows, oms, combined, {"AMAZON DF"}) == \
+        ["", "UNMAPPED", "INACTIVE", "UNMAPPED", "INACTIVE", "UNMAPPED"]
+
+
+def test_disabled_channels_by_the_tools_names():
+    rows = [("Ajio", "Disabled"), ("AJIO API", "Active"), ("Amazon Direct Fulfillment", "Disabled"), ("MEESHO", "Paused")]
+    assert P.disabled_channels([{"channel": c, "status": st} for c, st in rows]) == {"AJIO", "AMAZON DF"}
 
 
 def test_master_rows_read_the_owners_column_names(tmp_path):
@@ -53,3 +73,15 @@ def test_master_rows_read_the_owners_column_names(tmp_path):
     got = P.master_rows(path)
     assert len(got) == 1 and len(got[0]) == len(L.MASTER_COLUMNS)
     assert got[0][L.MASTER_COLUMNS.index("FINAL SKU")] == "E-18-M" and got[0][1] == 111
+
+
+def test_master_sku_sheet_reads_the_old_and_the_renamed_columns(tmp_path):
+    old = (["SIZE SKU", "MY SKU", "MASTER SKU", "MASTER STYLE CODE"], [["A-1-L", "A-1", "TOP-1-L", "TOP-1"]])
+    new = (["NEW STYLE", "NEW SKU", "MASTER STYLE", "MASTER SKU", "SIZE", "SIZE"],
+           [["A-1", "A-1-L", "TOP-1", "TOP-1-L", "L", "S,M,L"]])
+    for i, (head, rows) in enumerate((old, new)):
+        folder = tmp_path / str(i)
+        folder.mkdir()
+        P.supporting_files([("MASTER SKU", head, rows, [])], folder, [])
+        got = L.FinalSkus(folder / "Final Sku Sheet.xlsx")
+        assert got.by_size == {"A-1-L": ("TOP-1-L", "TOP-1")} and got.by_family == {"A-1": "TOP-1"}
