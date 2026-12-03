@@ -68,3 +68,9 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
   * Still the owner's files, put there by hand: Amazon, Meesho, Nykaa, Cocoblu, Snapdeal, the MYNTRA-STYLE files (colour).
 * **AJIO's Brand** (owner, 3 Dec 2026): the brand whose AJIO file has the listing's JioCode, over whatever Brand the row had
   (the tool only knows an SKU prefix there). On 3 Dec AJIO's own brand and the owner's file names agreed on all 15,953 SKUs.
+* **No brand prefix in MY SKU / SIZE SKU / MASTER SKU / MASTER STYLE CODE** (owner, 3 Dec 2026): MASTER SKU and MASTER STYLE
+  CODE come from the MASTER SKU sheet; a SKU not in it is the seller SKU without its prefix (FSH-, LIA-, FYR- ...). The tool did
+  not know the prefixes with a number (FYR1-, MUR2-, FSH2-: 735 AJIO rows), `APPROVED_PREFIXES` in `pipeline.py` adds them.
+  **A prefix is added only after the owner approves it**: each run looks for new ones (`new_prefixes`) and asks in Telegram.
+  Kept as the tool has it: a prefix before a bare number (SER-4-1-L), where only a number would be left, and a MASTER SKU
+  already corrected in the sheet (LF-1 -> FS-1, E-38-NEW -> E-38).

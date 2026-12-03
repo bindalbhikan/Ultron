@@ -158,9 +158,54 @@ def omsguru_export(folder: Path) -> tuple[set[str], list[tuple]]:
     return disabled, unmanaged_rows(client.unmanaged_listings())
 
 
+# Brand prefixes the tool does not know, each approved by the owner (3 Dec 2026). One found by new_prefixes() is added
+# here only after the owner says so.
+APPROVED_PREFIXES = {"FYR1", "MUR2", "FSH2"}
+L.PREFIXES.update(APPROVED_PREFIXES)
+
+
+def drop_approved_prefixes(rows: list[list]) -> int:
+    """The SKUs saved with an approved prefix, without it: FYR1-TOP-FK-A33-M -> TOP-FK-A33-M; how many rows. Before the
+    tool's steps, as it keeps a saved MASTER SKU and learns from it. The MASTER SKU sheet is applied after."""
+    columns = [L.MASTER_COLUMNS.index(n) for n in L.SIZED_SKU_COLUMNS + L.FAMILY_SKU_COLUMNS]
+    changed = 0
+    for row in rows:
+        hit = False
+        for at in columns:
+            first, _, rest = L.text(row[at]).partition("-")
+            if first.upper() in APPROVED_PREFIXES and rest and not rest.split("-")[0].isdigit():
+                row[at], hit = rest, True
+        changed += hit
+    return changed
+
+
+def new_prefixes(rows: list[list]) -> dict[str, tuple[int, str]]:
+    """What looks like a brand prefix the code does not know: {prefix: (rows, a seller SKU)}, for the owner to approve. A
+    first part of MY SKU that always starts the seller SKU too (a garment word such as DRESS also comes after FSH-), and
+    without which at least half of its SKUs, two or more, are SKUs in use."""
+    my = L.MASTER_COLUMNS.index("MY SKU")
+    families: dict[str, list] = defaultdict(list)
+    for row in rows:
+        if L.text(row[my]):
+            families[L.text(row[my]).upper()].append(L.text(row[0]))
+    found = defaultdict(list)
+    for sku in families:
+        first, _, rest = sku.partition("-")
+        if rest and first not in L.PREFIXES | L.CONDITIONAL_PREFIXES:
+            found[first].append((sku, rest in families and any(c.isalpha() for c in rest)))
+    out = {}
+    for first, skus in found.items():
+        sellers = [s for sku, _ in skus for s in families[sku]]
+        used = sum(known for _, known in skus)
+        if used >= 2 and used * 2 >= len(skus) and all(L.normalize_text(s).startswith(first + "-") for s in sellers):
+            out[first] = (len(sellers), sellers[0])
+    return out
+
+
 def update(existing: list[list], inputs: Path, supporting: Path, disabled=frozenset(), unmanaged=()) -> dict:
     """The tool's run (update_master.main), step for step, plus the owner's rules: parked rows (in OMSGuru, no sized
     SKU) join MASTER DATA, no new row of a disabled channel, REMARK (remarks_of). {rows, remarks, combined, counts}."""
+    log.info("SKUs saved with an approved brand prefix, cleaned: %d rows", drop_approved_prefixes(existing))
     finals = L.FinalSkus(supporting / "Final Sku Sheet.xlsx")
     mapped, oms_rows = L.resolve_listings(inputs)
     new_rows, parked = L.build_master_rows(mapped, existing, finals)
@@ -184,6 +229,7 @@ def update(existing: list[list], inputs: Path, supporting: Path, disabled=frozen
         row[lid] = L.listing_id_value(row[lid])
     counts = {"listings": len(rows), "existing": len(existing), "new": len(new_rows), "parked": len(parked),
               "unmapped": remarks.count(UNMAPPED), "unmanaged": remarks.count(UNMANAGED), "inactive": remarks.count(INACTIVE), "skipped": skipped, "ajio_brands": ajio_brands,
+              "prefixes": new_prefixes(rows),
               "oms": len(oms_rows), "combined": len(combined)}
     return {"rows": rows, "remarks": remarks, "combined": combined, "counts": counts}
 
@@ -320,6 +366,8 @@ def message(c: dict, files: list[str], notes: list[str], now: datetime, fresh=()
              f"Marked INACTIVE (not in OMSGuru, off on the portal): {c['inactive']:,}",
              f"Not added (channel disabled in OMSGuru): {c['skipped']:,}",
              f"AJIO brands set from the brand files: {c['ajio_brands']:,}",
+             *(f"❓ New SKU prefix? {p}- ({n:,} rows, e.g. {sku}). Not removed until you approve it"
+               for p, (n, sku) in c["prefixes"].items()),
              f"PORTAL SHEET files: {len(files)}",
              f"Fresh from the portals: {', '.join(fresh) or 'none'}"]
     lines += notes

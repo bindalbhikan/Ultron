@@ -174,3 +174,29 @@ def test_the_owners_files_are_not_read_once_fresh_ones_are_saved():
     names = {"FLIPKART-ARCHIVE.xls", "FLIPKART-LISTINGS.xlsx", "AJIO-INV-LEIA.xlsx", "AMAZON-LISTING.txt"}
     assert [n for n in sorted(names) if superseded(n, names)] == ["FLIPKART-ARCHIVE.xls"]
     assert superseded("AJIO-INV-LEIA.xlsx", names | {"AJIO-LISTING-LEIA.xlsx"})
+
+
+def test_an_approved_brand_prefix_is_not_part_of_a_sku():
+    from ultron.workings.master_sheet import pipeline as P
+    for raw, sku in {"FYR1-TOP-FK-A33-M": "TOP-FK-A33", "MUR2-DRESS-XO-B1-XL": "DRESS-XO-B1", "LIA3-UF-1-K30-S": "LIA3-UF-1-K30",
+                     "FSH-E-18-M": "E-18", "SER-4-1-L": "SER-4-1"}.items():
+        assert L.parse_and_clean(raw).my_sku == sku
+    at = [L.MASTER_COLUMNS.index(n) for n in ("MY SKU", "SIZE SKU", "FINAL SKU", "FINAL MY SKU")]
+    row, other = [None] * len(L.MASTER_COLUMNS), [None] * len(L.MASTER_COLUMNS)
+    for i, v in zip(at, ("FSH2-TOP-FE-1-N45", "FSH2-TOP-FE-1-N45-L", "FSH2-TOP-FE-1-N45-L", "FSH2-TOP-FE-1-N45")):
+        row[i] = v
+    other[at[0]] = "SER-4-1"
+    assert P.drop_approved_prefixes([row, other]) == 1 and other[at[0]] == "SER-4-1"
+    assert [row[i] for i in at] == ["TOP-FE-1-N45", "TOP-FE-1-N45-L", "TOP-FE-1-N45-L", "TOP-FE-1-N45"]
+
+
+def test_a_new_prefix_is_asked_about_not_removed():
+    from ultron.workings.master_sheet import pipeline as P
+
+    def row(seller, my):
+        r = [None] * len(L.MASTER_COLUMNS)
+        r[0], r[L.MASTER_COLUMNS.index("MY SKU")] = seller, my
+        return r
+    rows = [row("FSH-DRESS-AQ-1-L", "DRESS-AQ-1"), row("AQ-1-L", "AQ-1"), row("FSH-DRESS-AY-1-L", "DRESS-AY-1"), row("AY-1-L", "AY-1"),
+            row("LIA3-AQ-1-L", "LIA3-AQ-1"), row("LIA3-AY-1-L", "LIA3-AY-1"), row("ZZ-AQ-1-L", "ZZ-AQ-1")]
+    assert P.new_prefixes(rows) == {"LIA3": (2, "LIA3-AQ-1-L")}
