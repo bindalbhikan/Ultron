@@ -37,7 +37,7 @@ from .xlcompat import load_workbook
 log = logging.getLogger("bindal.master_sheet")
 
 REMARK = "REMARK"
-STATUS = "STATUS"          # the last column: ACTIVE / INACTIVE / PERMANENT INACTIVE (status_sheet.py)
+STATUS = "STATUS"          # ACTIVE / INACTIVE / PERMANENT INACTIVE (status_sheet.py)
 UNMAPPED = "UNMAPPED"
 INACTIVE = "INACTIVE"
 UNMANAGED = "UNMANAGED"
@@ -51,6 +51,8 @@ SUPPORTING = {"MASTER SKU": ("Final Sku Sheet.xlsx", {"MASTER SKU": "FINAL SIZE 
                                                       "MASTER STYLE": "FINAL MY SKU"}),
               "FABRIC CODE": ("Fabric Code.xlsx", {}),
               "LAUNCH DATE & SIZE COUNT": ("Launch Dates.xlsx", {})}
+# COST and STATUS stand after DESIGN-NO (owner, 3 Dec 2026) in a sheet that has no order of its own yet
+AFTER_DESIGN = (cost_sheet.COST, STATUS)
 OWN_SHEETS = ("MASTER SKU", "FABRIC CODE", "LAUNCH DATE & SIZE COUNT")
 MADE = (ms.SHEET, ms.OLD_SHEET, "PORTAL COMBINED", ms.REMOVED, ms.UNMAPPED, ms.NEED)
 
@@ -64,8 +66,10 @@ def master_rows(path: Path) -> list[list]:
         raise RuntimeError(f"{path.name} has no {ms.SHEET} sheet (sheets: {', '.join(wb.sheetnames)})")
     rows = wb[name].iter_rows(values_only=True)
     headers = [TOOL_NAME.get(L.text(v), L.text(v)) for v in next(rows, ())]
-    if [h for h in headers if h != cost_sheet.COST][:len(L.BASE_COLUMNS)] != list(L.BASE_COLUMNS):
-        raise RuntimeError(f"Unexpected {name} columns: {headers}")
+    # in any order: the owner arranges the columns and write() keeps the order
+    missing, twice = [c for c in L.BASE_COLUMNS if c not in headers], [c for c in L.MASTER_COLUMNS if headers.count(c) > 1]
+    if missing or twice:
+        raise RuntimeError(f"Unexpected {name} columns: missing {missing}, twice {twice} in {headers}")
     target = {n: i for i, n in enumerate(L.MASTER_COLUMNS)}
     moves = [(s, target[n]) for s, n in enumerate(headers) if n in target]
     data = []
@@ -77,6 +81,28 @@ def master_rows(path: Path) -> list[list]:
         data.append(row)
     wb.close()
     return data
+
+
+def default_columns() -> list[str]:
+    names = [SHEET_NAME.get(c, c) for c in L.MASTER_COLUMNS]
+    at = names.index("DESIGN-NO") + 1
+    return [*names[:at], *AFTER_DESIGN, *names[at:], REMARK]
+
+
+def column_order(path: Path) -> tuple[list[str], list[str]]:
+    """(MASTER DATA's columns in the order the owner has them in the sheet, the columns there that the run does not know).
+    One the sheet does not have comes after the column it follows by default."""
+    from python_calamine import CalamineWorkbook
+    with CalamineWorkbook.from_path(str(path)) as wb:
+        name = ms.sheet_of(wb.sheet_names, ms.SHEET)
+        first = next(iter(wb.get_sheet_by_name(name).to_python(skip_empty_area=False, nrows=1)), []) if name else []
+    known = default_columns()
+    heads = [SHEET_NAME.get(L.text(v), L.text(v)) for v in first]
+    order = [h for h in dict.fromkeys(heads) if h in known]
+    for i, c in enumerate(known):
+        if c not in order:
+            order.insert(order.index(known[i - 1]) + 1 if i else 0, c)
+    return order, [h for h in heads if h and h not in known]
 
 
 def own_sheets(path: Path) -> list[tuple[str, list, list, list]]:
@@ -201,7 +227,9 @@ def fill_from_omsguru(rows: list[list]) -> int:
 
 
 # Seller SKUs of one style written differently, approved by the owner (3 Dec 2026): MY SKU -> its style
-SAME_STYLE = {"BT-2-LACE": "BT-2", "A-COORD-PA-1": "COORD-PA-1", "DRESS-WH-B": "DRESS-WH-B3"}
+SAME_STYLE = {"BT-2-LACE": "BT-2", "A-COORD-PA-1": "COORD-PA-1", "DRESS-WH-B": "DRESS-WH-B3", "LF-1": "FS-1",
+              "AY-SS25-W-SH-SW5703-03B": "TOP-BA-A58", "AY-SS25-W-TO-5804-02-01B": "SHIRT-AA-A59",     # a supplier's codes
+              "SS24-W-TO-TQ4289-A": "TOP-BB-A57"}
 SIZE_END = re.compile(r"-(?:XS|S|M|L|XL|XXL|[2-9]XL)$")
 
 
@@ -216,14 +244,14 @@ def same_style(rows: list[list], finals) -> int:
     """One style, one MY SKU (owner, 3 Dec 2026): BT-NEW-M -> BT-1-M, KU-1-XS-L -> KU-1-L, JUMP-CC-1-N7-L -> JUMPSUIT-CC-1-N7-L in
     MY SKU / SIZE SKU; how many rows. The style is the row's own MASTER STYLE CODE (a NEW one may have another number there),
     else the plain SKU when it is a style in use (then in all four columns). A style the MASTER SKU sheet lists itself is left
-    to the sheet, and one with quite another MASTER STYLE CODE (LF-1 -> FS-1) as it is."""
+    to the sheet, and one with quite another MASTER STYLE CODE as it is, unless SAME_STYLE names it (LF-1 -> FS-1)."""
     my, size, final, final_my = (L.MASTER_COLUMNS.index(n) for n in ("MY SKU", "SIZE SKU", "FINAL SKU", "FINAL MY SKU"))
     used = {L.text(row[i]) for row in rows for i in (my, final_my)}
     changed = 0
     for row in rows:
         old, sized, master = L.text(row[my]), L.text(row[size]), L.text(row[final_my])
         base = plain_style(old)
-        if base == old or not sized.startswith(old + "-") or old.upper() in finals.by_family:
+        if base == old or not sized.startswith(old + "-") or (old.upper() in finals.by_family and old not in SAME_STYLE):
             continue
         if SIZE_END.search(old) and not SIZE_END.search(sized):     # PANT-B-1-S-30: a waist size, not a size twice
             continue
@@ -344,13 +372,16 @@ def remarks_of(rows: list[list], oms_rows, combined=(), disabled=frozenset(), un
     return out
 
 
-def write(path: Path, result: dict, sheets) -> None:
-    """MASTER DATA (the tool's columns under the owner's names, COST after MASTER SKU, + REMARK, STATUS), the owner's sheets."""
-    at = L.MASTER_COLUMNS.index("FINAL SKU") + 1
-    headers = [SHEET_NAME.get(c, c) for c in L.MASTER_COLUMNS] + [REMARK, STATUS]
-    headers.insert(at, cost_sheet.COST)
-    data = (row[:at] + [cost] + row[at:] + [remark or None, status or None] for row, cost, remark, status in
-            zip(result["rows"], result["costs"], result["remarks"], result["statuses"], strict=True))
+def write(path: Path, result: dict, sheets, order=None) -> None:
+    """MASTER DATA (the tool's columns under the owner's names, COST, STATUS, REMARK) in the owner's column order, the owner's
+    sheets."""
+    headers = list(order or default_columns())
+    made = [SHEET_NAME.get(c, c) for c in L.MASTER_COLUMNS] + [cost_sheet.COST, REMARK, STATUS]
+    if sorted(headers) != sorted(made):
+        raise ValueError(f"MASTER DATA column order is not the run's columns: {headers}")
+    at = [made.index(h) for h in headers]
+    data = ([full[i] for i in at] for full in ([*row, cost, remark or None, status or None] for row, cost, remark, status in
+            zip(result["rows"], result["costs"], result["remarks"], result["statuses"], strict=True)))
     out = [(ms.SHEET, headers, data)]          # no PORTAL COMBINED any more (owner, 3 Dec 2026)
     out += [(name, h, rows) for name, h, rows, _ in sheets]
     write_sheets(path, out, header_format=ACCENT2_HEADER, freeze=True, autofilter=True, date_format="mm-dd-yy",
@@ -375,6 +406,9 @@ def run(args) -> int:
         src = target.download(work / "drive" / ms.FILE, need_edit=True)
     base = Path(args.base) if args.base else src
     existing = master_rows(base)
+    order, unknown = column_order(src)
+    if unknown:
+        notes.append(f"MASTER DATA columns the run does not know, not kept: {', '.join(unknown)}")
     sheets = own_sheets(Path(args.sheets) if args.sheets else src)
     size = {name: len(rows) for name, _, rows, _ in sheets}
     google = status_sheet.read(work, agent_folder(ms.FOLDER), notes, save=target is not None,
@@ -418,7 +452,7 @@ def run(args) -> int:
     log.info("MasterSheet: %s", counts)
 
     out = work / ms.FILE
-    write(out, result, sheets)
+    write(out, result, sheets, order)
     from python_calamine import CalamineWorkbook
     with CalamineWorkbook.from_path(str(out)) as wb:
         if wb.get_sheet_by_name(ms.SHEET).height != counts["listings"] + 1:

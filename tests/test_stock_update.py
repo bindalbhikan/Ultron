@@ -1,0 +1,115 @@
+"""Ready stock: the last run's stock out, today's in (owner, 3 Dec 2026)."""
+from datetime import date
+from types import SimpleNamespace
+
+import pytest
+
+from ultron.workings.core.xlsx import write_sheets
+from ultron.workings.stock_update import oms, pipeline as P
+
+TODAY = date(2026, 12, 4)
+
+
+def test_the_list_is_checked_before_anything_changes(tmp_path):
+    def sheet(rows):
+        return write_sheets(tmp_path / "MASTER-SKU.xlsx", [("Sheet1", ["SKU", "QTY"], rows)])
+    assert P.read_list(sheet([["a-1-s", 100.0], ["A-1-M ", 0]])) == {"A-1-S": 100, "A-1-M": 0}
+    for rows, why in (([["A", 1.5]], "whole"), ([["A", "x"]], "whole"), ([["A", -1]], "whole"), ([["A", 1], ["a", 2]], "twice"), ([["A", 0]], "no SKU")):
+        with pytest.raises(ValueError, match=why):
+            P.read_list(sheet(rows))
+
+
+def test_only_what_is_left_goes_out_and_a_second_run_never_doubles():
+    rack = {"A": 95, "B": 0, "C": 130, "OTHER": 7}
+    assert P.to_remove({"A": 100, "B": 100, "C": 100, "GONE": 100}, rack) == {"A": 95, "C": 100}
+    assert P.to_add({"A": 100, "B": 100, "C": 100}, rack) == {"A": 5, "B": 100}
+
+
+class Oms:
+    """A rack that does what the imports say."""
+    def __init__(self, rack, works=True):
+        self.rack, self.works, self.open, self.sent = dict(rack), works, [], []
+
+    def install(self, monkeypatch):
+        monkeypatch.setattr(P.time, "sleep", lambda s: None)
+        monkeypatch.setattr(oms, "rack_stock", lambda client, rack: dict(self.rack))
+        monkeypatch.setattr(oms, "run_import", self.imported)
+        monkeypatch.setattr(oms, "putaways", lambda client: [oms.Putaway(str(i), f"{TODAY:%Y-%m-%d}-{i}", s) for i, (s, _) in enumerate(self.open)])
+        monkeypatch.setattr(oms, "putaway_lines", lambda client, i: self.open[int(i)][1])
+        monkeypatch.setattr(oms, "complete_putaway", self.complete)
+        return self
+
+    def imported(self, client, name, data):
+        rows = [r.split(",") for r in data.decode().split("\r\n")[1:] if r]
+        self.sent.append([(r[2], r[1], int(r[4])) for r in rows])
+        if not self.works:
+            return "failed", {"A": "refused"}
+        if rows[0][2] == "REMOVE":
+            for r in rows:
+                self.rack[r[1]] -= int(r[4])
+        else:
+            self.open.append(["Pending", {("READY-STOCK", r[1]): int(r[4]) for r in rows if r[1] != "NEW"}])
+        return "ok", {"NEW": "NEW is not defined in our system"} if any(r[1] == "NEW" for r in rows) else {}
+
+    def complete(self, client, i):
+        self.open[int(i)][0] = "Completed"
+        for (_, sku), n in self.open[int(i)][1].items():
+            self.rack[sku] = self.rack.get(sku, 0) + n
+
+
+def test_out_then_in(monkeypatch):
+    o = Oms({"A": 95, "B": 100}).install(monkeypatch)
+    notes = []
+    assert P.remove(None, "1", "READY-STOCK", {"A": 95, "B": 100}, dict(o.rack), notes) == {"A": 95, "B": 100} and not notes and o.rack == {"A": 0, "B": 0}
+    assert P.add(None, "1", "READY-STOCK", {"A": 100, "C": 50, "NEW": 5}, TODAY) == (
+        {"A": 100, "C": 50}, {"NEW": "NEW is not defined in our system"})
+    assert o.rack == {"A": 100, "B": 0, "C": 50}
+    assert P.add(None, "1", "READY-STOCK", {"A": 100, "C": 50}, TODAY) == ({"A": 100, "C": 50}, {}) and len(o.sent) == 2       # again: nothing sent
+    o.rack["A"] = 90        # sold since: today's stock is in already, it is not topped up
+    assert P.add(None, "1", "READY-STOCK", {"A": 100, "C": 50}, TODAY)[0] == {"A": 100, "C": 50} and len(o.sent) == 2
+
+
+def test_a_removal_broken_off_goes_on_and_leaves_stock_that_is_not_the_bots(monkeypatch, tmp_path):
+    start, added = {"A": 130, "B": 100}, {"A": 100, "B": 100}
+    plan = P.to_remove(added, start)
+    o = Oms({"A": 30, "B": 100}).install(monkeypatch)          # A was removed, then the run broke off
+    assert P.remove(None, "1", "READY-STOCK", plan, start, []) == plan
+    assert o.rack == {"A": 30, "B": 0} and o.sent == [[("REMOVE", "B", 100)]]
+    path = P.write_removed(tmp_path / "r.xlsx", added, start, {}, "03-12-2026", P.PLANNED)
+    assert P.read_removed(path) == (added, start, {}, False)
+    path = P.write_removed(tmp_path / "r.xlsx", added, start, plan, "03-12-2026", P.DONE)
+    assert P.read_removed(path) == (added, start, plan, True)
+
+
+def test_a_removal_that_fails_stops_the_run(monkeypatch):
+    Oms({"A": 95}, works=False).install(monkeypatch)
+    with pytest.raises(RuntimeError, match="no new stock was added"):
+        P.remove(None, "1", "READY-STOCK", {"A": 95}, {"A": 95}, [])
+
+
+def test_an_open_putaway_of_today_is_completed_not_made_again(monkeypatch):
+    o = Oms({}).install(monkeypatch)
+    o.open = [["Pending", {("READY-STOCK", "A"): 100}]]
+    assert P.add(None, "1", "READY-STOCK", {"A": 100}, TODAY) == ({"A": 100}, {}) and o.sent == [] and o.rack == {"A": 100}
+    o = Oms({}).install(monkeypatch)
+    o.open = [["Pending", {("READY-STOCK", "A"): 500}]]
+    with pytest.raises(RuntimeError, match="not completed"):
+        P.add(None, "1", "READY-STOCK", {"A": 100}, TODAY)
+    assert o.rack == {}
+
+
+def test_every_rack_row_is_read_or_nothing():
+    def page(rows, total):
+        body = "".join(f"<tr><td>1</td><td>{r}</td><td>{s}</td><td>{n}</td><td>0</td><td>0</td><td></td></tr>" for r, s, n in rows)
+        return ("<body><table><thead><tr>" + "".join(f"<th>{h}</th>" for h in ("", "RackSpace", "Sku Code", "In Stock", "Blocked", "Bad Stock", "Actions"))
+                + f"</tr></thead><tbody>{body}</tbody></table><p>Page 1 of 2, showing 2 records out of {total} total</p></body>")
+    pages = {1: page([("READY-STOCK", "a", "1,000"), ("OTHER", "A", "5")], 3), 2: page([("READY-STOCK", "B", "0")], 3)}
+    client = SimpleNamespace(get=lambda url: SimpleNamespace(text=pages.get(int(url.rsplit(":", 1)[1]), page([], 3))))
+    assert oms.rack_stock(client, "READY-STOCK") == {"A": 1000, "B": 0}
+    del pages[2]
+    with pytest.raises(oms.OmsGuruError, match="2 of 3"):
+        oms.rack_stock(client, "READY-STOCK")
+
+
+def test_the_last_stock_is_the_newest_day_before_today():
+    assert P.day_names(TODAY) == ("2026", "DECEMBER", "04-12-2026")

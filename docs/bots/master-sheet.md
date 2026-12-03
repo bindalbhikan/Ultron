@@ -32,7 +32,9 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
   marked in **REMARK** (UNMAPPED / UNMANAGED / INACTIVE, see REMARK below). Nothing else: no brand guessing, INFERRED BRAND, NEED DATA,
   UNMAPPED / REMOVED LISTINGS sheets any more.
 * Sheets: MASTER DATA (the tool's 21 columns, FINAL SKU / FINAL MY SKU under the owner's names MASTER SKU / MASTER
-  STYLE CODE, + COST, REMARK, STATUS), then the owner's sheets cell for cell with
+  STYLE CODE, + COST, REMARK, STATUS) **in the owner's column order** (3 Dec 2026): a run reads the columns by name and
+  writes them back in the order the sheet has, so move them in MasterSheet.xlsx and it stays (`column_order`; a column the run does not
+  know is named in Telegram and not kept). Then the owner's sheets cell for cell with
   their merged cells (`core/xlsx.write_sheets(merges=...)`; until 26 Nov 2026 the rewrite flattened FABRIC CODE's 71
   merges and 194 SKUs lost their fabric code: restored from the owner's 24 Nov version). Header row Accent2, frozen,
   filtered; days as mm-dd-yy as the tool wrote them. The workbook is written anew and replaces the same Drive file
@@ -75,15 +77,15 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
   CODE come from the MASTER SKU sheet; a SKU not in it is the seller SKU without its prefix (FSH-, LIA-, FYR- ...). The tool did
   not know the prefixes with a number (FYR1-, MUR2-, FSH2-: 735 AJIO rows), `APPROVED_PREFIXES` in `pipeline.py` adds them.
   **A prefix is added only after the owner approves it**: each run looks for new ones (`new_prefixes`) and asks in Telegram.
-  Kept as the tool has it: a prefix before a bare number (SER-4-1-L), where only a number would be left, and a MASTER SKU
-  already corrected in the sheet (LF-1 -> FS-1).
+  Kept as the tool has it: a prefix before a bare number (SER-4-1-L), where only a number would be left.
 * **One style, one MY SKU** (owner, 3 Dec 2026; `same_style`): MY SKU / SIZE SKU lose what is not part of the style, so they agree with
   MASTER STYLE CODE / MASTER SKU: NEW (BT-NEW-M -> BT-1-M), a size written twice (KU-1-XS-L -> KU-1-L), JUMP- for JUMPSUIT-, and the
-  owner-approved `SAME_STYLE` list (BT-2-LACE, A-COORD-PA-1, DRESS-WH-B). Left as it is: a style the MASTER SKU sheet lists itself,
-  and one whose MASTER STYLE CODE is another code (LF-1 -> FS-1, the supplier codes AY-SS25-... / SS24-...).
+  owner-approved `SAME_STYLE` list (BT-2-LACE, A-COORD-PA-1, DRESS-WH-B, LF-1 = FS-1, three supplier codes AY-SS25-... / SS24-... = the owner's
+  TOP-BA-A58, SHIRT-AA-A59, TOP-BB-A57). Left as it is: any other style the MASTER SKU sheet lists itself, and one whose MASTER
+  STYLE CODE is another code.
 * **A row whose seller SKU gives no SKU** (Cocoblu's are ASINs; owner, 3 Dec 2026) takes the SKU OMSGuru has it mapped to, when
   that is a sized SKU of a style in use (`fill_from_omsguru`); one on a dummy SKU (OUT OF STOCK, OOS NEW) stays blank.
-* **COST**, the column after MASTER SKU (owner, 3 Dec 2026; `master_sheet/cost_sheet.py`): FINAL COST of the row's MASTER STYLE CODE in
+* **COST** (owner, 3 Dec 2026; `master_sheet/cost_sheet.py`): FINAL COST of the row's MASTER STYLE CODE in
   the owner's merged cost sheet (`final_single_sheet.xlsx`), found by its Drive id (secret `COST_SHEET_ID`), so moving or renaming
   it changes nothing; a new file in its place needs the new id. No cost there: blank, never 0. Not readable: the costs already
   in the sheet are kept, and Telegram says so. Telegram names the ACTIVE styles without a cost.
@@ -93,7 +95,7 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
     workbook had keeps its code at the end of the sheet (19 on 3 Dec).
   * its SIMILER tab is the workbook's MASTER SKU sheet (owner, 3 Dec 2026), replaced as it is: **edit it in Google, not in
     MasterSheet.xlsx**. A row with one of its four SKUs missing is not used, and Telegram says how many.
-  * its ACTIVE / INACTIVE / PERMANENT INACTIVE tabs give **STATUS**, MASTER DATA's last column: of the MY SKU, else of the MASTER
+  * its ACTIVE / INACTIVE / PERMANENT INACTIVE tabs give **STATUS**: of the MY SKU, else of the MASTER
     STYLE CODE; blank when in none. A SKU in two tabs takes the first of these and is named in Telegram. REMARK is something
     else (the listing in OMSGuru / on the portal).
   * a copy is kept as `AGENT WORK/MASTER SHEET/ACTIVE INACTIVE SHEET.xlsx`: used, and said so, when Google or a tab cannot be

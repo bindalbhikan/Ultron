@@ -34,6 +34,7 @@
   portal-reports 2nd (+ fresh 15th): last month's order + payment reports into PORTAL REPORTS  python run.py portal-reports --help
   portal-sale 5:30 PM daily, real sale per order date with its returns + cancels  python run.py portal-sale --help
   myntra-zero-td every 2 h 7 AM-7 PM + 10 AM daily, styles live at MRP  python run.py myntra-zero-td --help
+  stock-update 10 AM: the last run's ready stock out of OMSGuru, today's in  python run.py stock-update --help
   master-sheet 1 AM daily, MasterData of the SKU master from OMSGuru  python run.py master-sheet --help
 """
 import importlib
@@ -62,6 +63,7 @@ BOTS = {"sale": "ultron.workings.sale.pipeline", "vms": "ultron.workings.vms.pip
         "flipkart-price": "ultron.workings.flipkart_price.pipeline",
         "flipkart-calc": "ultron.workings.flipkart_price.calculator",
         "flipkart-listing-file": "ultron.workings.flipkart_price.listing_file",
+        "stock-update": "ultron.workings.stock_update.pipeline",
         "master-sheet": "ultron.workings.master_sheet.pipeline"}
 
 

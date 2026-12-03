@@ -127,6 +127,24 @@ def test_master_rows_read_the_owners_column_names(tmp_path):
     assert got[0][L.MASTER_COLUMNS.index("FINAL SKU")] == "E-18-M" and got[0][1] == 111
 
 
+def test_the_owners_column_order_is_kept(tmp_path):
+    """The owner moves columns in the sheet: the run reads them by name and writes the same order back (3 Dec 2026)."""
+    from python_calamine import CalamineWorkbook
+    mine = P.default_columns()
+    mine.remove("STATUS")
+    mine = ["COLOR", *[c for c in mine if c != "COLOR"]]                  # moved; STATUS not there yet; one of the owner's own
+    row = [f"{c} value" for c in mine]
+    path = write_sheets(tmp_path / "m.xlsx", [("MASTER DATA", [*mine, "MY NOTE"], [[*row, "x"]])])
+    order, unknown = P.column_order(path)
+    assert unknown == ["MY NOTE"] and [c for c in order if c != "STATUS"] == mine and order[order.index("COST") + 1] == "STATUS"
+    rows = P.master_rows(path)
+    out = tmp_path / "out.xlsx"
+    P.write(out, {"rows": rows, "costs": [5], "remarks": ["REMARK value"], "statuses": ["ACTIVE"]}, [], order)
+    head, got = CalamineWorkbook.from_path(str(out)).get_sheet_by_name("MASTER DATA").to_python()
+    assert head == order and dict(zip(head, got)) == {**dict(zip(mine, row)), "COST": 5, "STATUS": "ACTIVE"}
+    assert P.column_order(out) == (order, []) and P.master_rows(out) == rows
+
+
 def test_master_sku_sheet_reads_the_old_and_the_renamed_columns(tmp_path):
     old = (["SIZE SKU", "MY SKU", "MASTER SKU", "MASTER STYLE CODE"], [["A-1-L", "A-1", "TOP-1-L", "TOP-1"]])
     new = (["NEW STYLE", "NEW SKU", "MASTER STYLE", "MASTER SKU", "SIZE", "SIZE"],
@@ -379,13 +397,14 @@ def test_one_style_has_one_my_sku():
         ["QQ-NEW", "QQ-NEW-L", "QQ-NEW-L", "QQ-NEW"], ["ZZ-1-NEW", "ZZ-1-NEW-L", "AA-5-L", "AA-5"]]
     rows = [row("KU-1-XS", "KU-1-XS-L", "KU-1-L", "KU-1"), row("KU-1-S", "KU-1-S-M", "KU-1-S-M", "KU-1-S"),
             row("JUMP-CC-1", "JUMP-CC-1-L", "JUMPSUIT-CC-1-L", "JUMPSUIT-CC-1"), row("BT-2-LACE", "BT-2-LACE-L", "BT-2-L", "BT-2"),
-            row("LF-1", "LF-1-L", "FS-1-L", "FS-1"), row("QQ-L", "QQ-L-M", "QQ-L-M", "QQ-L"),
+            row("LF-1", "LF-1-L", "FS-1-L", "FS-1"), row("LG-1", "LG-1-L", "FS-1-L", "FS-1"), row("QQ-L", "QQ-L-M", "QQ-L-M", "QQ-L"),
             row("KU-1-S", "KU-1-S-30", "KU-1-S-30", "KU-1-S")]
-    assert P.same_style(rows, finals) == 4
+    finals.by_family["LF-1"] = "FS-1"           # in the sheet too, and named by the owner
+    assert P.same_style(rows, finals) == 5
     assert [[r[i] for i in at] for r in rows] == [
         ["KU-1", "KU-1-L", "KU-1-L", "KU-1"], ["KU-1", "KU-1-M", "KU-1-M", "KU-1"],
         ["JUMPSUIT-CC-1", "JUMPSUIT-CC-1-L", "JUMPSUIT-CC-1-L", "JUMPSUIT-CC-1"], ["BT-2", "BT-2-L", "BT-2-L", "BT-2"],
-        ["LF-1", "LF-1-L", "FS-1-L", "FS-1"], ["QQ-L", "QQ-L-M", "QQ-L-M", "QQ-L"],
+        ["FS-1", "FS-1-L", "FS-1-L", "FS-1"], ["LG-1", "LG-1-L", "FS-1-L", "FS-1"], ["QQ-L", "QQ-L-M", "QQ-L-M", "QQ-L"],
         ["KU-1-S", "KU-1-S-30", "KU-1-S-30", "KU-1-S"]]
     assert P.same_style(rows, finals) == 0
 
@@ -410,8 +429,8 @@ def test_cost_is_the_master_styles_final_cost_next_to_master_sku(tmp_path, monke
     from python_calamine import CalamineWorkbook
     head, first, second = CalamineWorkbook.from_path(str(out)).get_sheet_by_name("MASTER DATA").to_python()
     i = head.index("COST")
-    assert head[i - 1:i + 2] == ["MASTER SKU", "COST", "MASTER STYLE CODE"] and head[-2:] == ["REMARK", "STATUS"]
-    assert first[i - 1:i + 2] == ["E-18-M", 215.46, "E-18"] and second[i] == "" and first[-1] == "ACTIVE"
+    assert head[i - 1:i + 3] == ["DESIGN-NO", "COST", "STATUS", "LAUNCH DATE"] and head[-1] == "REMARK"
+    assert first[head.index("MASTER SKU")] == "E-18-M" and first[i:i + 2] == [215.46, "ACTIVE"] and second[i] == ""
     assert [[r[j] for j in at] for r in P.master_rows(out)] == [[r[j] for j in at] for r in rows]
 
     class File:

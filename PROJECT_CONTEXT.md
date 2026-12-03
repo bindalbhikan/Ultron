@@ -32,3 +32,7 @@ Updated: 2 Dec 2026.
 - New Myntra accounts (3 Dec): VMS and the daily sale map them from OMSGuru's channel list (EXIM: own columns). VMS scans read to the last page.
 - MasterSheet (3 Dec): MASTER SKU (SIMILER tab), fabric codes and the STATUS column come from the owner's Google ACTIVE INACTIVE SHEET each run; SKU prefixes
   only as approved (APPROVED_PREFIXES); a row without a SKU takes OMSGuru's. COST (after MASTER SKU) from the merged cost sheet by Drive id.
+- Stock update (3 Dec, `stock-update`, 10 AM daily): the last run's stock out of OMSGuru's READY-STOCK rack, then MASTER-SKU.xlsx in (docs/bots/stock-update.md).
+  1 piece out and in tested live; the owner's 3 Dec upload is seeded as the first "last stock". Check the 4 Dec 10 AM run.
+- MasterSheet (3 Dec): MASTER DATA's column order is the owner's: read by name, written back in the sheet's own order.
+  LF-1 = FS-1 and three supplier codes are in SAME_STYLE.

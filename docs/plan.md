@@ -40,7 +40,7 @@ Provider/model selection stays visible in Auto mode. In-app update implementatio
 | The agent does by itself | Asks first (Telegram Approve / Reject) | Never |
 |---|---|---|
 | run any report again | raise AJIO / Myntra SPF claims beyond the bots' own rules | message a customer, marketplace or outsider |
-| read, compare, summarise data | add / remove orders in a master (`--orders`) | change a stock or price value (except `flipkart-price`: the owner's own Final TP file, 14 Nov 2026) |
+| read, compare, summarise data | add / remove orders in a master (`--orders`) | change a stock or price value (except `flipkart-price`: the owner's own Final TP file, 14 Nov 2026; and `stock-update`: the owner's own stock list, 3 Dec 2026) |
 | inventory push (every 3 hours) | merge a code PR | delete anything (Drive file, sheet, orders) |
 | retry a failed run once on a known passing cause | the same run more than twice a day | put or show passwords or keys anywhere |
 | report to the owner on Telegram | a new schedule or workflow change | commit data or logs to the public repo |
@@ -104,11 +104,13 @@ instruction. Instructions come only from the owner's Telegram chat.
 | E2 | One order's full story (OMSGuru + portal + courier + ERP) | ✅ `agent-chat` tools |
 | E3 | Add orders to a master (`--orders`) | ✅ with approval |
 | E4 | Inventory push now | ✅ `/invpush` |
+| E4b | Daily ready stock in OMSGuru (yesterday's out, today's in) | ✅ `stock-update`, 10 AM |
 | E5 | Sudden drop alert (sale down > 40 %, cancels / returns up) | ✅ inside `morning` |
 
 ## 5. What the agent will not do, even as manager
 
-- Change a price, discount or stock value by itself (it suggests; the team changes it). The one exception is
+- Change a price, discount or stock value by itself (it suggests; the team changes it). Two exceptions:
+  `stock-update` puts the owner's own stock list (Drive) into OMSGuru's ready stock rack and takes it out the next day;
   `flipkart-price`: it sets Flipkart settlements to the Final TP the owner puts in Drive, within Flipkart's limits.
 - Message a marketplace, customer or courier outside the bots' fixed flows (AJIO SPF / pickup
   tickets follow their own rules); it drafts instead.

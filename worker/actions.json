@@ -455,6 +455,21 @@
     "chat": false,
     "fields": {}
   },
+  "stockupdate": {
+    "workflow": "stock-update.yml",
+    "inputs": [
+      "dry_run"
+    ],
+    "about": "Ready stock in OMSGuru: the last run's stock removed, then the stock of MASTER-SKU.xlsx added (once a day). inputs: dry_run=1 to only show what would change",
+    "chat": false,
+    "fields": {
+      "dry_run": {
+        "description": "1 = only show what would be removed and added",
+        "default": "",
+        "type": "string"
+      }
+    }
+  },
   "erpomsreturn": {
     "workflow": "erp-oms-return.yml",
     "inputs": [

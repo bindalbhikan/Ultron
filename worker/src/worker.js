@@ -135,6 +135,13 @@ const COMMANDS = {
              } },
   weekly: { workflow: "weekly.yml", icon: "📅", name: "Weekly review", portal: "reports", minutes: 5,
             examples: ["/weekly"], inputs: none("/weekly") },
+  stockupdate: { workflow: "stock-update.yml", icon: "📦", name: "Stock update", portal: "all", minutes: 10,
+                 examples: ["/stockupdate dry", "/stockupdate"],
+                 inputs: (args) => {
+                   if (args.length === 0) return {};
+                   if (args.length === 1 && args[0].toLowerCase() === "dry") return { dry_run: "1" };
+                   return "Use /stockupdate or /stockupdate dry";
+                 } },
   erpomsreturn: { workflow: "erp-oms-return.yml", icon: "↩️", name: "ERP to OMSGuru returns", portal: "reports", minutes: 30,
                   examples: ["/erpomsreturn"], inputs: none("/erpomsreturn") },
   ticketfollowup: { workflow: "ticket-followup.yml", icon: "🎫", name: "Ticket follow-up", portal: "reports", minutes: 5,
@@ -253,6 +260,7 @@ const SCHEDULE = [
   // the reports that used GitHub's schedule until 25 Oct 2026
   { ist: "9:30 AM daily", cron: "0 4 * * *", cmd: "morning" },
   { ist: "10:00 AM daily", cron: "30 4 * * *", cmd: "stock" },
+  { ist: "10:00 AM daily", cron: "30 4 * * *", cmd: "stockupdate" },
   { ist: "10:15 AM Monday", cron: "45 4 * * *", weekdays: [1], cmd: "weekly" },
   { ist: "11:00 AM on the 1st", cron: "30 5 * * *", day: 1, cmd: "deadstock" },
   { ist: "11:00 AM on the 2nd", cron: "30 5 * * *", day: 2, cmd: "mis" },
@@ -412,6 +420,7 @@ const SCREENS = {
     rows: [
       [["🧪 Dry run", "r:invpush dry"], ["⚠️ Push now", "c:invpush"]],
       [["❌ Failed listings", "m:invfailed"]],
+      [["📦 Stock update · dry", "r:stockupdate dry"], ["⚠️ Stock update", "c:stockupdate"]],
       back("all"),
     ],
   },
@@ -458,6 +467,7 @@ const CONFIRM = {
   grouping: { text: "⚠️ <b>Myntra colour grouping · submit</b>\n\nChecks, then uploads every account's pending groups on the partner portal.\nStart it?", back: "grouping" },
   "grouping submit again": { text: "⚠️ <b>Myntra colour grouping · submit again</b>\n\nChecks, then uploads the pending groups and again the rejected / failed ones on the partner portal.\nStart it?", back: "grouping" },
   fkprice: { text: "⚠️ <b>Flipkart Final TP update · LIVE</b>\n\nChanges prices on Flipkart toward the Final TP sheet.\nStart it?", back: "fkprice" },
+  stockupdate: { text: "⚠️ <b>Stock update · LIVE</b>\n\nTakes the last run's stock out of OMSGuru's ready stock rack and adds MASTER-SKU.xlsx. Once a day; runs by itself at 10 AM.\nStart it?", back: "inv" },
   invretry: { text: "⚠️ <b>OMSGuru failed listings · push again</b>\n\nPushes every failed listing's inventory again, in each warehouse.\nStart it?", back: "invfailed" },
   portalreports: { text: "🗂 <b>Portal reports · last month</b>\n\nFetches every portal's order, return and payment reports again and replaces last month's files in PORTAL REPORTS; the Business report follows.\nOther month: /portalreports YYYY-MM\nStart it?", back: "reports" },
   myntrahistory: { text: "🗄 <b>Myntra order + return history</b>\n\nA long back-fill (hours). This button takes the workflow's default months; months already saved are skipped.\nOther months: /myntrahistory YYYY-MM YYYY-MM\nStart it?", back: "myntra" },
@@ -743,6 +753,7 @@ function describe(name, inputs) {
   if (name === "ajiospf") return "LIVE · posts on AJIO";
   if (name === "invpush") return "LIVE · pushes every channel";
   if (name === "invretry") return "LIVE · pushes failed listings again";
+  if (name === "stockupdate") return "LIVE · last stock out, MASTER-SKU.xlsx in";
   if (name === "fkprice") return "LIVE · changes Flipkart prices";
   if (inputs.days) return `Today + ${inputs.days} days back`;
   if (inputs.day) return d(inputs.day);

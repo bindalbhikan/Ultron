@@ -147,6 +147,14 @@ here is a secret. Each section ends with the lessons that cost a run to learn.
 * Stock: accepting moves the unit from Return Transit to Putaway; In Stock does not change until someone does the Putaway (`/sku_transaction_logs/export_form` shows each move). Undo: `/orders/revertReturnReceived/<id>`.
 * Order note: `POST /orders/addInvoiceNote/<id>` with `data[note]` and `oms_token` (the page's `csrf-token` meta).
 
+## OMSGuru stock import - `workings/stock_update/oms.py`
+
+* Import Data (`/import_data`), type 2 "Update InStock Qty and/or Last Purchase Price": `POST /import_data/upload` (multipart `files[]`, `oms_token` of the upload frame) holds the file for the session (`GET` lists it); `POST /import_data` with `id=2` and the page's `csrf-token` as header `X-CSRF-Token` (403 without it) gives the form, posting that form starts the import.
+* CSV: DropshipWarehouseId, Item SkuCode, InventoryAction (`ADD` / `REMOVE` / `RESET`), QtyIncludesBlocked (RESET only), Qty, RackSpace, Last Purchase Price, Notes. The rack must exist in that warehouse (`/rack_spaces/add`).
+* The result is a line in `/notifications` ("File Import Completed Successfully"; refused rows come as a file with `File Import Errors`).
+* An `ADD` is not live yet: it waits on a `bulk_inventory` putaway (`/putaways`) until `/putaways/assignToSelf/<id>` and `/putaways/complete/<id>`.
+* Stock by rack: `/rack_spaces/index/page:<n>` of the selected warehouse: In Stock (blocked not in it), Blocked, Bad Stock.
+
 ## Flipkart NXT Insights
 
 * `POST /napi/metrics/search` with `x-view-name: sell_more_aggregated_groupby_view`: gross, cancellation (it holds RTO too) and return units and amounts by order date, pivoted by state; this is the NXT Insights > Earn More screen (`FlipkartClient.earn_more`). `gross_units`, `gross_amount`, `cancellation_units`, `cancellation_amount`, `return_units`, `return_amount`; net = gross less both. Interval `MONTHLY` for a whole month gives the screen's exact figures from Nov-25 on (Aug-26 checked); `DAILY` has no data before May-26 and differs a little. Its rupees run above every price column of the tax Sales Report (not explained).

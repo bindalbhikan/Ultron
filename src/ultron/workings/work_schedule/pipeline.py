@@ -105,6 +105,7 @@ TASKS = [
     Task("Myntra zero TD 10 AM", "myntra-zero-td.yml", _at(10), "DAILY"),
     Task("Myntra courier OTP", "myntra-otp.yml", _at(11), "DAILY"),
     Task("Stock-out alert", "stock.yml", _at(10), "DAILY"),
+    Task("Stock update", "stock-update.yml", _at(10), "DAILY"),
     Task("Weekly review", "weekly.yml", _at(10, 15), "WEEKLY (MON)", weekdays=(0,)),
     Task("Myntra courier OTP retry", "myntra-otp.yml", _at(11, 40), "DAILY"),
     Task("Dead stock report", "deadstock.yml", _at(11), "MONTHLY (1st)", day=1),
@@ -144,7 +145,7 @@ TASKS = [
 PORTAL_OF_WORKFLOW = {
     "ajio-spf.yml": "AJIO", "ajio-ads.yml": "AJIO", "ajio-tat.yml": "AJIO", "flipkart-tat.yml": "FLIPKART",
     "myntra-spf.yml": "MYNTRA", "myntra-otp.yml": "MYNTRA", "myntra-reports.yml": "MYNTRA",
-    "myntra-zero-td.yml": "MYNTRA", "myntra-tat.yml": "MYNTRA", "myntra-grouping.yml": "MYNTRA", "vms.yml": "MYNTRA", "inv-retry.yml": "OMSGURU", "inv-push.yml": "OMSGURU"}
+    "myntra-zero-td.yml": "MYNTRA", "myntra-tat.yml": "MYNTRA", "myntra-grouping.yml": "MYNTRA", "vms.yml": "MYNTRA", "inv-retry.yml": "OMSGURU", "stock-update.yml": "OMSGURU", "inv-push.yml": "OMSGURU"}
 PORTAL_OF_TASK: dict[str, str] = {}   # portal-reports.yml / returns.yml: ALL CHANNELS
 
 
@@ -156,6 +157,7 @@ TASKS.sort(key=lambda t: (portal(t), t.name.upper(), t.slots[0]))   # the sheets
 
 # the WORK column: what each task does
 WORK = {
+    "Stock update": "OMSGuru ready stock rack: the last run's stock removed, then MASTER-SKU.xlsx added; both saved in AGENT WORK/STOCK UPDATE",
     "AJIO Ads / TOT gap": "AJIO statement: G4 ads amount vs TOT marketing charge per month, saved in Ajio Ads Gap Working",
     "AJIO Ads / TOT gap (if missed)": "Same AJIO Ads / TOT gap report, only if the 3rd did not save it",
     "AJIO SPF (tickets + replies)": "AJIO SPF master updated, SPF claim tickets raised and replies posted on AJIO",
