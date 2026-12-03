@@ -358,3 +358,21 @@ def test_an_ajio_export_of_the_last_hour_is_taken_not_asked_for_again():
         return Answer({"content": rows}) if path.endswith("/batch") else Answer(b"PK" + path[-2:].encode())
     client._req = req
     assert client.inventory_exports({"Y": "ONE", "Z": "TWO"}) == {"Y": b"PKra", "Z": b"PKrc"} and asked == ["TWO"]
+
+
+def test_a_relisted_new_style_is_the_same_style():
+    from types import SimpleNamespace
+    at = [L.MASTER_COLUMNS.index(n) for n in ("MY SKU", "SIZE SKU", "FINAL SKU", "FINAL MY SKU")]
+
+    def row(*skus):
+        r = [None] * len(L.MASTER_COLUMNS)
+        for i, v in zip(at, skus):
+            r[i] = v
+        return r
+    rows = [row("BT-NEW", "BT-NEW-M", "BT-1-M", "BT-1"), row("E-123NEW", "E-123NEW-L", "E-123NEW-L", "E-123NEW"),
+            row("E-123", "E-123-L", "E-123-L", "E-123"), row("QQ-NEW", "QQ-NEW-L", "QQ-NEW-L", "QQ-NEW"),
+            row("ZZ-1-NEW", "ZZ-1-NEW-L", "AA-5-L", "AA-5")]
+    assert P.drop_new(rows, SimpleNamespace(by_family={"ZZ-1-NEW": "AA-5"})) == 2
+    assert [[r[i] for i in at] for r in rows] == [
+        ["BT-1", "BT-1-M", "BT-1-M", "BT-1"], ["E-123", "E-123-L", "E-123-L", "E-123"], ["E-123", "E-123-L", "E-123-L", "E-123"],
+        ["QQ-NEW", "QQ-NEW-L", "QQ-NEW-L", "QQ-NEW"], ["ZZ-1-NEW", "ZZ-1-NEW-L", "AA-5-L", "AA-5"]]

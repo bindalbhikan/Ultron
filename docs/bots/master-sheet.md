@@ -76,7 +76,9 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
   not know the prefixes with a number (FYR1-, MUR2-, FSH2-: 735 AJIO rows), `APPROVED_PREFIXES` in `pipeline.py` adds them.
   **A prefix is added only after the owner approves it**: each run looks for new ones (`new_prefixes`) and asks in Telegram.
   Kept as the tool has it: a prefix before a bare number (SER-4-1-L), where only a number would be left, and a MASTER SKU
-  already corrected in the sheet (LF-1 -> FS-1, E-38-NEW -> E-38).
+  already corrected in the sheet (LF-1 -> FS-1).
+* **NEW is not part of a SKU** (owner, 3 Dec 2026): a relisted style (BT-NEW-M, E-38-NEW-S) gets its own style's MY SKU / SIZE SKU
+  (BT-1-M, E-38-S; `drop_new`), unless the MASTER SKU sheet lists the NEW name itself.
 * **A row whose seller SKU gives no SKU** (Cocoblu's are ASINs; owner, 3 Dec 2026) takes the SKU OMSGuru has it mapped to, when
   that is a sized SKU of a style in use (`fill_from_omsguru`); one on a dummy SKU (OUT OF STOCK, OOS NEW) stays blank.
 * **ACTIVE INACTIVE SHEET** (the owner's Google Sheet, secret `STATUS_SHEET_ID`, read only; owner, 3 Dec 2026;

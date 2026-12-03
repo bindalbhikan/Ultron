@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 import shutil
 import tempfile
 from collections import Counter, defaultdict
@@ -199,6 +200,29 @@ def fill_from_omsguru(rows: list[list]) -> int:
     return filled
 
 
+def drop_new(rows: list[list], finals) -> int:
+    """A relisted style is the same style (owner, 3 Dec 2026): MY SKU / SIZE SKU BT-NEW / BT-NEW-M -> BT-1 / BT-1-M, the
+    row's own MASTER STYLE CODE when that has no NEW, else the SKU without NEW when it is a style in use (then in all four
+    columns); how many rows. A style the MASTER SKU sheet lists under its NEW name is left to the sheet."""
+    my, size, final, final_my = (L.MASTER_COLUMNS.index(n) for n in ("MY SKU", "SIZE SKU", "FINAL SKU", "FINAL MY SKU"))
+    used = {L.text(row[i]) for row in rows for i in (my, final_my)}
+    changed = 0
+    for row in rows:
+        old, sized = L.text(row[my]), L.text(row[size])
+        base = re.sub(r"-?NEW$", "", old)
+        if base == old or not sized.startswith(old + "-") or old.upper() in finals.by_family:
+            continue
+        master = L.text(row[final_my])
+        style = master if master and not master.endswith("NEW") else base if base in used else ""
+        if not style:
+            continue
+        row[my], row[size] = style, style + sized[len(old):]
+        if master != style:
+            row[final_my], row[final] = row[my], row[size]
+        changed += 1
+    return changed
+
+
 def new_prefixes(rows: list[list]) -> dict[str, tuple[int, str]]:
     """What looks like a brand prefix the code does not know: {prefix: (rows, a seller SKU)}, for the owner to approve. A
     first part of MY SKU that always starts the seller SKU too (a garment word such as DRESS also comes after FSH-), and
@@ -239,6 +263,7 @@ def update(existing: list[list], inputs: Path, supporting: Path, disabled=frozen
     L.sync_product_reference(rows, oms_rows)
     from_oms = fill_from_omsguru(rows)
     L.enforce_sku_rules(rows)
+    log.info("NEW taken out of MY SKU / SIZE SKU: %d rows", drop_new(rows, finals))
     L.apply_final_skus(rows, finals)
     L.apply_supporting_sheets(rows, supporting / "Fabric Code.xlsx", supporting / "Launch Dates.xlsx")
     L.fill_derived_columns(rows, inputs, colors)
