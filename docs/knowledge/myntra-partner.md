@@ -74,6 +74,31 @@ agent without the owner's approval, and only through a working built for it.
 | `GET /api/spf/fetchNewClaim?id` | Read | the returns that can be claimed on a new SPF ticket. |
 | `POST /api/spf/createFwTicket` | **Changes** | opens a dispute on a rejected claim (`ticketId, description, orderId, returnId, trackingId, skuId, styleId, issueCategory, returnReason, attachments`), used by `myntra-spf`. The box's terms speak of notice within 7 days of RTS delivery and at least 5 images for used products; a dispute with no images was accepted on 4 Nov 2026. |
 
+### New in the 5 Dec 2026 capture (ideas for new workings, none built yet)
+
+Field names are in `api/partnersapi.myntrainfo.com.md`.
+
+| Call | Kind | What it gives / could feed |
+|---|---|---|
+| `GET /api/partners/inventory-management/health-snapshot`, `overview/bootstrap`, `overview/counts`, `overview/rows`; `POST overview/export` (makes a job, file from `jobtracker/job/{id}/success-file`) | Read | Myntra's stock health: `outOfStock`, `sizeOos`, `atRisk`, `live`, `lowStockDays`, `monthlyGmvImpact`, a trend; rows per SKU by warehouse / brand / article type. Inventory health report next to `stock-update`. |
+| `POST /api/partners/seller-performance/style/ratings`, `monthly/ratings`; `GET tier-metric-thresholds` | Read | rating per style and per month, the CX metric thresholds. Style rating drop alert (W8). |
+| `GET /api/seller-dashboard/seller-tier/overview` | Read | `order_performance`, `fulfillment_speed` against the tier. Tier watch per account. |
+| `GET /api/birbal/listing-quality`, `POST /api/birbal/fetchListing` | Read | listing quality (LQ) per listing (`/Listing/LvDashboard`). Weak listing audit. |
+| `GET /api/partners/report/summary/future`, `last-payment`, `seller-status` | Read | future payouts, the last payout (M2, with `next-payment` above). |
+| `GET /api/tds-reimbursement/invoicer/tds/partner/isEnabled/{id}`, `POST .../TDSClaimTicket/search` | Read | whether TDS reimbursement is on, and the TDS claim tickets. Not tracked by any working yet. |
+| `GET /api/partners/selection-insights/article-types`, `seller/article-types`; `POST trends/PUBLISHED` | Read | trending article types vs the seller's own. Monthly "what to add" sheet. |
+| `GET /api/inward-assist/dashboard`, `capacity`, `details`, `slot/getAll`, `transaction/blocking-transaction`; `POST myasn/asnSearch`, `myasn/v2/purchaseorders`, `myasn/v3/slots` | Read | SJIT inward: open ASNs, POs, free slots, warehouse capacity. |
+| `POST /api/inward-assist/transaction/createSlot`, `POST /api/jobtracker/job` (ASN upload) | **Changes** | books a slot / creates an ASN. Only with the owner's approval. |
+| `GET /api/stock-movement/partnerportal/getSTNList`, `getFilterData` | Read | stock transfer notes between warehouses (stock reconciliation). |
+| `GET /api/partners/report/jobs/search`, `jobs/getWaitingTime`, `report/search` | Read | the ops report queue and its waiting time: `myntra-reports` could wait for a report instead of asking blindly. |
+| `GET /api/spf/getComments` | Read | Myntra's comments on an SPF ticket (follow-up). |
+| `PUT /api/spf/updateClaim` | **Changes** | changes a claim. Never used to close one (AGENTS.md). |
+| `GET /api/gopi/inventory-check` | Read | Myntra's stock check list of SKUs on the dashboard. |
+| `POST /api/user/logout/partners` | **Never** | logs the session out: no bot calls it (Myntra rule). |
+
+Left out as noise: `experiments/assignments`, `navigation-badges`, `gopi/sell-with-us`, `gopi/config/onboarding`,
+`partners/team/switch` (account switch in the UI), `*/card-event` (click tracking).
+
 ### Portal pages and reports seen in the UI (7 Nov 2026, no capture yet)
 
 Read from the portal screens (calls not captured, so no paths): a netcap of each page is needed before a
