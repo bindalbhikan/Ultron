@@ -19,7 +19,7 @@ from .workbook import BLOCK_ALIASES
 log = logging.getLogger("bindal.sale")
 
 PORTAL_BLOCKS = {"MYNTRA": "MYNTRA", "FLIPKART": "FLIPKART", "AJIO": "AJIO B2C", "MEESHO": "MEESHO",
-                 "NYKAA": "NYKAA", "AMAZON": "AZ/FX/FBA"}
+                 "NYKAA": "NYKAA", "AMAZON": "AZ/FX/FBA", "SLIKK": "SLIKK"}
 
 
 def portal_block(portal: str, myntra=()) -> str | None:

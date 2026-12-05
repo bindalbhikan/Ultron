@@ -147,6 +147,14 @@ class FlipkartReportRequest(_Row):
     filters: list[dict]
 
 
+class SlikkSale(_Row):
+    """Slikk dashboard merchant/sales sku_wise_sales_data; all 107 lines of 22-30 Nov 2026 and 79 of 1-5 Dec fitted
+    (5 Dec 2026)."""
+    sku: str
+    order_date: date
+    total_quantity: float
+
+
 def check_rows(rows: list, model: type[BaseModel], what: str, key: str = "id") -> list:
     """rows unchanged, each checked against model; PortalChanged naming the row (its `key`) and the fields."""
     for row in rows:

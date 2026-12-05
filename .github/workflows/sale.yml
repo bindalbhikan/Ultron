@@ -58,6 +58,10 @@ jobs:
       FBF_LOCATIONS: ${{ vars.FBF_LOCATIONS }}
       SALE_REPORT_DAYS: ${{ vars.SALE_REPORT_DAYS }}
       MYNTRA_OTP_SHEET_ID: ${{ vars.MYNTRA_OTP_SHEET_ID }}
+      # Slikk (portals/slikk.py): login by SMS code, read from the Phone OTP sheet's SMS tab
+      SLIKK_MOBILE: ${{ secrets.SLIKK_MOBILE }}
+      SMS_SHEET_ID: ${{ vars.SMS_SHEET_ID }}
+      SLIKK_OTP_WAIT_SECONDS: ${{ vars.SLIKK_OTP_WAIT_SECONDS }}
       SJIT_FETCH_DAYS: ${{ vars.SJIT_FETCH_DAYS }}
       SJIT_WAIT_MINUTES: ${{ vars.SJIT_WAIT_MINUTES }}
       MYNTRA_SESSION_WARN_DAYS: ${{ vars.MYNTRA_SESSION_WARN_DAYS }}

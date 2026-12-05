@@ -15,6 +15,13 @@ the SJIT orders come from the 30-day order report the 9:30 AM `myntra-reports` r
   gets its block by itself. November 2026 is split too (its 40 units of 23-30 Nov). The monthly portal sale report keeps all Myntra accounts together. The row under Total is
   RETURN / NET * 100 under each block's NET; every run writes it again (`repair_formulas`), so a new block cannot shift it.
 * New marketplaces in the OMSGuru channel list get their own GROSS, RETURN, Cancel and NET columns before Total, even with no orders yet. Existing marketplace groupings and the Snapdeal exclusion still apply.
+* **SLIKK** (owner, 5 Dec 2026): GROSS by order date from the Slikk brand dashboard (`portals/slikk.py`, `merchant/sales`),
+  its own block before Total; a month sheet gets it once Slikk has a sale in it (Slikk started 22 Nov 2026), older
+  months keep their layout. Login: the saved token on the worker (15 days); when it ends the bot asks Slikk for an SMS
+  code and reads it from the Phone OTP sheet's SMS tab (`SMS_SHEET_ID`, up to `SLIKK_OTP_WAIT_SECONDS`, 180 s; the
+  owner's phone must be on with SMS only). **Optional**: a failed login, no code or a Slikk error leaves the SLIKK cells
+  blank and is named in the notes; the rest of the report goes out on time. The API lists completed sales only (no
+  Cancel); RETURN comes from the Daily OTP sheet's `Slikk...` RETURN rows like the other blocks. Not in `/sale today`.
 * OMSGuru: GROSS per channel by order date (required: no orders at all = workbook untouched).
 * Flipkart FBF: GROSS + cancel from Seller Hub metrics on Flipkart's own warehouses.
 * Myntra SJIT: `Seller_Orders_Report` of MAIN from the partner portal (saved session); reports

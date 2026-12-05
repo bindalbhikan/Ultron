@@ -155,6 +155,24 @@ here is a secret. Each section ends with the lessons that cost a run to learn.
 * An `ADD` is not live yet: it waits on a `bulk_inventory` putaway (`/putaways`) until `/putaways/assignToSelf/<id>` and `/putaways/complete/<id>`.
 * Stock by rack: `/rack_spaces/index/page:<n>` of the selected warehouse: In Stock (blocked not in it), Blocked, Bad Stock.
 
+## Slikk brand dashboard — `portals/slikk.py`
+
+* brand.slikk.club (Bangalore quick-commerce; BINDAL sells as brand Fashfun). Login: mobile + SMS code, no password.
+  `POST gateway.api.slikkclub.com/v1/auth/dashboard/login` `{mobile, deviceId, otpType: "sms"}` sends the code;
+  `POST .../v1/auth/verify-otp` `{mobile, deviceId, otp}` gives `accessToken` (JWT, 15 days) and `refreshToken` (30 days).
+  The SMS (`USE OTP: nnnnnn to log into your Slikk account ...`, sender `*-SLKCLB-T`) reaches the owner's phone and,
+  through the ULTRON app's SMS only mode, the Phone OTP sheet's SMS tab (`SMS_SHEET_ID`), where the bot reads it.
+  The token is kept on the Telegram worker (KV `slikk_token`, `/api/portal-token?portal=slikk`), so a code is asked
+  only about twice a month. Secret `SLIKK_MOBILE`; `SLIKK_COMPANY_ID` optional (else read from the profile).
+* `GET dashboard-api.slikkclub.com/dashboard/user/profile` (Bearer): `data.company[].id`.
+* `GET dashboard-api.slikkclub.com/merchant/sales?from=YYYY-MM-DD&to=YYYY-MM-DD&company_id=N` (`to` not included):
+  `total_quantity`, `total_amount`, `date_wise_sales_data {order_date: {total_quantity, total_amount}}`,
+  `sku_wise_sales_data {sku_invoice: {sku, order_date, total_quantity, total_amount, mrp, sp, invoice_id,
+  delivery_type (EXPRESS / TRY_AND_BUY / EXCHANGE), payment_mode (POD / ONLINE), payment_status (COMPLETED /
+  POD_COMPLETED), customer address ...}}`. The window is not by order date (a line of order date D can come in the
+  D+1 window), so the sale report reads one day more on each side and counts by `order_date`. Only completed sales:
+  no cancel or return field. `&brand_data=true&download=true` gives the same as CSV (the portal's Export).
+
 ## Flipkart NXT Insights
 
 * `POST /napi/metrics/search` with `x-view-name: sell_more_aggregated_groupby_view`: gross, cancellation (it holds RTO too) and return units and amounts by order date, pivoted by state; this is the NXT Insights > Earn More screen (`FlipkartClient.earn_more`). `gross_units`, `gross_amount`, `cancellation_units`, `cancellation_amount`, `return_units`, `return_amount`; net = gross less both. Interval `MONTHLY` for a whole month gives the screen's exact figures from Nov-25 on (Aug-26 checked); `DAILY` has no data before May-26 and differs a little. Its rupees run above every price column of the tax Sales Report (not explained).

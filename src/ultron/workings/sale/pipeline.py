@@ -3,6 +3,8 @@
 What is written for each report day:
   OMS blocks (AZ/FX/FBA, MEESHO, AJIO B2C, FLIPKART, MYNTRA, NYKAA, SNAPDEAL): GROSS by order date
   FBF : GROSS and Cancel from Flipkart Seller Hub (Flipkart warehouses only)
+  SLIKK: GROSS by order date from the Slikk brand dashboard (portals/slikk.py; login by SMS code from the Phone
+        OTP sheet); a failed login or no code leaves its cells blank and is named, the report still goes out
   SJIT: GROSS and Cancel from the Myntra Seller_Orders_Report, fetched from the partner portal
         with a saved login session and/or dropped by hand into the SJIT Drive folder;
         when no report covers the day, its cells stay blank and the report names the day (never a 0)
@@ -69,6 +71,13 @@ def fbf_source(days):
     fk = clients.flipkart()
     locations = csv_list("FBF_LOCATIONS") or DEFAULT_FBF_LOCATIONS
     return fk.fbf_units(days, locations)
+
+
+def slikk_source(days):
+    """Slikk units by order date (portals/slikk.py): the saved token, else a login by SMS code read from the
+    Phone OTP sheet."""
+    from ..portals import slikk
+    return slikk.units_by_day(days)
 
 
 def sjit_source(days: list[date], notes: list[str], alerts: list[str], ask: bool = True):
@@ -446,6 +455,19 @@ def run(args) -> int:
     except Exception as exc:
         log.warning("FBF skipped: %s", exc)
         notes.append(f"FBF skipped ({str(exc)[:80]})")
+
+    # Slikk: optional (owner, 5 Dec 2026): a failed login or no OTP skips it, named; the report still goes out
+    try:
+        su = slikk_source(days)
+        for ws in {book.month_sheet(d.year, d.month) for d in days
+                   if su[d] or book.has_block(d, "SLIKK")}:   # an old month without Slikk sales keeps its layout
+            book.ensure_blocks(ws, ["SLIKK"])
+        for d in days:
+            if book.has_block(d, "SLIKK"):
+                book.write(d, "SLIKK", "GROSS", su[d])
+    except Exception as exc:
+        log.warning("Slikk skipped: %s", exc)
+        notes.append(f"Slikk skipped, its cells left blank ({str(exc)[:100]})")
 
     # Myntra SJIT: optional, its cells stay blank and the day is named when the report is missing
     alerts: list[str] = []

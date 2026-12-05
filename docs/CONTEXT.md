@@ -155,6 +155,8 @@ reporting, not copied into separate client configurations. See docs/apps/shared-
   Variables with no default, also in the local `.env` (the code holds no Drive id, `tests/test_no_ids_in_repo.py`
   checks it; a run without one stops and names it): `AGENT_WORK_FOLDER_ID`, `MYNTRA_OTP_SHEET_ID`, `POD_MASTER_SHEET_ID`, `SMS_SHEET_ID`. The MasterSheet's `STATUS_SHEET_ID` (ACTIVE INACTIVE SHEET) and `COST_SHEET_ID` (merged cost sheet) are secrets.
   Their old values remain in the git history.
+- Slikk: secret `SLIKK_MOBILE` (the brand dashboard login number; its SMS code is read from the Phone OTP sheet,
+  `SMS_SHEET_ID`), variable `SLIKK_OTP_WAIT_SECONDS` (default 180). The token is kept on the worker (KV `slikk_token`).
 - WhatsApp alerts: secrets `CALLMEBOT_PHONE`, `CALLMEBOT_APIKEY` (`integrations/whatsapp.py`, CallMeBot, free for personal use: the owner's own number, text only, no replies). They pass through an outside service, so no customer data or log lines. Telegram stays the main channel. Today: the morning report and the watcher's alerts.
 - Cloudflare worker secrets: see `docs/bots/worker-and-dashboard.md`.
 - Cloudflare deploy from GitHub (`cloudflare-deploy.yml`, agent action `deploy`): secret `CLOUDFLARE_API_TOKEN`

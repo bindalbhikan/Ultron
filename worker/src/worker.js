@@ -554,6 +554,8 @@ export default {
     if (path.startsWith("/api/push/")) return pushDashboard(request, env, path.slice("/api/push/".length));
     if (path === "/api/myntra-session") return saveMyntraSession(request, env);
     if (path === "/api/myntra-session/read") return readMyntraSession(request, env);
+    if (path === "/api/portal-token") return savePortalToken(request, env);
+    if (path === "/api/portal-token/read") return readPortalToken(request, env);
     if (path.startsWith("/api/phone/")) return phoneApi(request, env, path.slice("/api/phone/".length));
     if (request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) {
       return new Response("forbidden", { status: 403 });
@@ -887,6 +889,34 @@ async function readMyntraSession(request, env) {
   if (!authorised(request, env)) return new Response("forbidden", { status: 403 });
   const key = MYNTRA_ACCOUNTS[myntraAccount(request)];
   if (!key) return new Response("unknown account", { status: 404 });
+  const body = await env.DASH.get(key);
+  return body ? new Response(body, { headers: { "Content-Type": "application/json" } }) : new Response("none", { status: 404 });
+}
+
+// A portal login token a bot run keeps between runs (Slikk: SMS-code login, token for 15 days; portals/slikk.py).
+// DASHBOARD_TOKEN, POST; ?portal= one of PORTAL_TOKENS. Saved quietly: a token is never sent to a chat.
+const PORTAL_TOKENS = { slikk: "slikk_token" };
+const portalTokenKey = (request) => PORTAL_TOKENS[new URL(request.url).searchParams.get("portal") || ""];
+
+async function savePortalToken(request, env) {
+  if (!authorised(request, env)) return new Response("forbidden", { status: 403 });
+  const key = portalTokenKey(request);
+  if (!key) return new Response("unknown portal", { status: 404 });
+  const body = await request.text();
+  if (body.length > 20_000) return new Response("too large", { status: 413 });
+  try {
+    if (!JSON.parse(body).accessToken) return new Response("no accessToken", { status: 400 });
+  } catch {
+    return new Response("not JSON", { status: 400 });
+  }
+  await env.DASH.put(key, body);
+  return new Response("stored");
+}
+
+async function readPortalToken(request, env) {
+  if (!authorised(request, env)) return new Response("forbidden", { status: 403 });
+  const key = portalTokenKey(request);
+  if (!key) return new Response("unknown portal", { status: 404 });
   const body = await env.DASH.get(key);
   return body ? new Response(body, { headers: { "Content-Type": "application/json" } }) : new Response("none", { status: 404 });
 }
