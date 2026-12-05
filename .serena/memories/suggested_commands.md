@@ -1,5 +1,5 @@
 # Windows commands
-Run from D:\ULTRON unless stated.
+Run from the Drive checkout (G:\My Drive\BINDAL EXPORTS\AGENT\AGENT-ULTRON-BINDAL) unless stated.
 - Setup: powershell -ExecutionPolicy Bypass -File scripts\local\setup_pc.ps1
 - Locked environment: uv sync --all-extras --frozen --managed-python --python 3.12
 - Bot help: .venv\Scripts\python run.py <bot> --help; agent CLI: .venv\Scripts\ultron.exe --help.

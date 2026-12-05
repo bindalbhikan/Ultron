@@ -111,7 +111,7 @@ forgotten sync is caught within a minute; the hand-written parts are still yours
 
 ## Working on this machine (owner's Windows PC)
 
-- **Serena**: activate `D:\ULTRON` (project `ULTRON`), not the retired Drive checkout. Onboarding notes live in
+- **Serena**: activate the Drive checkout `G:\My Drive\BINDAL EXPORTS\AGENT\AGENT-ULTRON-BINDAL` (project `ULTRON`). Onboarding notes live in
   `.serena/memories/`; start with `core`. Commit shared config and reviewed memories; keep caches and
   `project.local.yml` ignored. Back up memories to Drive `AGENT-MEMORY/AGENT-ULTRON-BINDAL/serena/`
   after updating them. See `scripts/local/README.md` for the onboarding checks.
@@ -155,13 +155,15 @@ forgotten sync is caught within a minute; the hand-written parts are still yours
   lookup budget too, so they cannot start another full wait past the workflow timeout. An offline phone
   never supplies zero data.
 
-- The project lives at **`D:\ULTRON`**, a normal Git clone off Google Drive (since 22 Nov 2026; the old Drive
-  folder `AGENT-ULTRON-BINDAL` is no longer worked in: Drive's `desktop.ini` broke Git refs there).
+- The project lives on Google Drive at **`G:\My Drive\BINDAL EXPORTS\AGENT\AGENT-ULTRON-BINDAL`** (owner, 5 Dec
+  2026: work there, not in `D:\ULTRON`). Drive puts `desktop.ini` files inside `.git`, which break Git refs: delete
+  them before any git command (`find .git -name desktop.ini -delete`, or in PowerShell
+  `Get-ChildItem .git -Recurse -Force -Filter desktop.ini | Remove-Item -Force`).
 - **No PC is fixed** (owner, 22 Nov 2026): any PC may be the one in use, and any may be switched off for good,
   so nothing that matters lives only on a PC. Code history on GitHub (**push before leaving a PC**; never leave
   work only in local commits, stashes or branches); `.env`, `service_account.json`, `myntra_session*.json` copied
   to Drive `AGENT-PRIVATE/ULTRON` (`setup_pc.ps1 -Backup`); the coding agents' memory on Drive in
-  `AGENT-MEMORY/`. On a new PC: clone to `D:\ULTRON`, run `scripts/local/setup_pc.ps1` (`scripts/local/README.md`).
+  `AGENT-MEMORY/`. On a new PC: let Google Drive for desktop sync the folder, run `scripts/local/setup_pc.ps1` (`scripts/local/README.md`).
 - Python is **uv**: `.venv` in the project from `uv.lock` (`uv sync --all-extras --frozen --managed-python --python 3.12`,
   done by `setup_pc.ps1`: uv's own Python 3.12 as on GitHub, never the Microsoft Store one, which quietly moves
   `%LOCALAPPDATA%` writes into its package folder); run with `.venv\Scripts\python`. Not plain `uv run` (it drops the extras), no pip.

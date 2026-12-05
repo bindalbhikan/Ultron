@@ -3,14 +3,14 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\local\setup_pc.ps1           set up / repair this PC
 #   powershell -ExecutionPolicy Bypass -File scripts\local\setup_pc.ps1 -Backup   also copy the private files to Drive
 #
-# Layout (owner, 22 Nov 2026): the project lives at D:\ULTRON (a normal Git checkout, off Google Drive,
-# whose desktop.ini files broke Git refs). No PC is fixed, so nothing that matters lives only here:
+# Layout (owner, 5 Dec 2026): the project lives on Drive at AGENT\AGENT-ULTRON-BINDAL (delete the
+# desktop.ini files Drive puts in .git before any git command). No PC is fixed, so nothing that matters lives only here:
 #   - code history: GitHub (push before leaving a PC)
 #   - private files (.env, service_account.json, myntra_session*.json): a copy on Drive in
 #     AGENT-PRIVATE\ULTRON, copied back here when missing (-Backup refreshes the Drive copy)
 #   - Claude Code's memory for this project: a junction to AGENT-MEMORY\AGENT-ULTRON-BINDAL on Drive
 #   - the Python venv: .venv in the project, built by uv from uv.lock
-# On a new PC: git clone https://github.com/bindalbhikan/Ultron.git D:\ULTRON, then run this script.
+# On a new PC: let Google Drive for desktop sync the folder, then run this script.
 
 param([switch]$Backup)
 $ErrorActionPreference = "Stop"

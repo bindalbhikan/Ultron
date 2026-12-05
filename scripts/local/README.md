@@ -38,7 +38,7 @@ Results and the log go to `%LOCALAPPDATA%\Ultron\output\<bot>\` (outside the sou
 
 ### Serena onboarding
 
-Activate project `ULTRON` at `D:\ULTRON` through Serena. Read its initial instructions, then the
+Activate project `ULTRON` at `G:\My Drive\BINDAL EXPORTS\AGENT\AGENT-ULTRON-BINDAL` through Serena. Read its initial instructions, then the
 `core` memory; the onboarding notes cover shared rules, stack, commands, completion checks and the
 workings, services and app boundaries. `.serena/project.yml` and reviewed `.serena/memories/` are
 versioned; cache and local configuration are ignored. Never put credentials or business data in memories.
@@ -48,12 +48,15 @@ After memory updates, copy `.serena/memories/` to Drive
 `serena memories check` from the project root if the Serena CLI is installed. A semantic lookup of
 `src/ultron/core/paths.py` should find `output_root`; this checks the Python language server.
 
-### The project lives at `D:\ULTRON`, off Google Drive
+### The project lives on Google Drive
 
-Since 22 Nov 2026 the checkout is a normal Git clone at `D:\ULTRON`. It was on Google Drive before,
-where Drive's `desktop.ini` files broke Git refs and a Drive-synced `.git` pointer named one PC's user
-folder, so Git failed on the other PC. The old Drive folder (`AGENT\AGENT-ULTRON-BINDAL`) is no longer
-worked in.
+Owner, 5 Dec 2026: work in the Drive checkout `G:\My Drive\BINDAL EXPORTS\AGENT\AGENT-ULTRON-BINDAL` (from 22 Nov to
+5 Dec it was a separate clone at `D:\ULTRON`). Drive puts `desktop.ini` files inside `.git`, which break
+Git refs: delete them before any git command:
+
+```
+Get-ChildItem .git -Recurse -Force -Filter desktop.ini | Remove-Item -Force
+```
 
 ### No PC is fixed: `setup_pc.ps1`
 
@@ -69,8 +72,8 @@ that matters lives only on a PC:
 On a new PC, no admin:
 
 ```
-git clone https://github.com/bindalbhikan/Ultron.git D:\ULTRON
-powershell -ExecutionPolicy Bypass -File D:\ULTRON\scripts\local\setup_pc.ps1
+# start Google Drive for desktop and let the folder sync, then:
+powershell -ExecutionPolicy Bypass -File "G:\My Drive\BINDAL EXPORTS\AGENT\AGENT-ULTRON-BINDAL\scripts\local\setup_pc.ps1"
 ```
 
 It restores the private files from Drive, links the memory folder (notes already on the PC are copied to

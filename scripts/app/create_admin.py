@@ -1,6 +1,6 @@
 """Make (or promote) an administrator of the ULTRON app, from the owner's own terminal.
 
-    cd D:\\ULTRON
+    cd "G:\\My Drive\\BINDAL EXPORTS\\AGENT\\AGENT-ULTRON-BINDAL"
     .venv\\Scripts\\python scripts\\app\\create_admin.py
 
 It asks for the name, username and password (the password is typed hidden, twice, and goes only to the app
