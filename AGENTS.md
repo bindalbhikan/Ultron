@@ -164,9 +164,10 @@ forgotten sync is caught within a minute; the hand-written parts are still yours
   work only in local commits, stashes or branches); `.env`, `service_account.json`, `myntra_session*.json` copied
   to Drive `AGENT-PRIVATE/ULTRON` (`setup_pc.ps1 -Backup`); the coding agents' memory on Drive in
   `AGENT-MEMORY/`. On a new PC: let Google Drive for desktop sync the folder, run `scripts/local/setup_pc.ps1` (`scripts/local/README.md`).
-- Python is **uv**: `.venv` in the project from `uv.lock` (`uv sync --all-extras --frozen --managed-python --python 3.12`,
+- Python is **uv**: the venv in `%LOCALAPPDATA%\Ultron\venv`, off Drive (the project folder holds source only, owner
+  5 Dec 2026; `setup_pc.ps1` sets `UV_PROJECT_ENVIRONMENT`, pycache and ruff cache there), from `uv.lock` (`uv sync --all-extras --frozen --managed-python --python 3.12`,
   done by `setup_pc.ps1`: uv's own Python 3.12 as on GitHub, never the Microsoft Store one, which quietly moves
-  `%LOCALAPPDATA%` writes into its package folder); run with `.venv\Scripts\python`. Not plain `uv run` (it drops the extras), no pip.
+  `%LOCALAPPDATA%` writes into its package folder); run with `%LOCALAPPDATA%\Ultron\venv\Scripts\python`. Not plain `uv run` (it drops the extras), no pip.
 - Pull before you start (`git pull`): the Docs sync workflow may have committed on main.
 - In bash heredocs `\\n` / `\\b` become real control characters; write regexes with the Edit/Write tools.
 - Deploy without a PC: the **Cloudflare deploy** workflow (`cloudflare-deploy.yml`, Actions tab or the agent's `deploy`

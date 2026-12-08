@@ -16,7 +16,7 @@ folder; the script restores them from Drive when they are missing.
 ## Run
 
 ```
-.venv\Scripts\python run.py <bot> [options]
+%LOCALAPPDATA%\Ultron\venv\Scripts\python run.py <bot> [options]
 ```
 
 Bots: `sale`, `vms`, `ajio-tat`, `ajio-spf`, `returns`, `myntra-spf`, `ajio-ads`.
@@ -67,7 +67,7 @@ that matters lives only on a PC:
 * private files (`.env`, `service_account.json`, `myntra_session*.json`): a copy on Drive in
   `AGENT\AGENT-PRIVATE\ULTRON`; run the script with `-Backup` after changing one;
 * Claude Code's memory for this project: on Drive in `AGENT\AGENT-MEMORY\AGENT-ULTRON-BINDAL`, linked;
-* the venv: `.venv` in the project, rebuilt by uv from `uv.lock`.
+* the venv: `%LOCALAPPDATA%\Ultron\venv` on the PC (never in the Drive folder: source only), rebuilt by uv from `uv.lock`.
 
 On a new PC, no admin:
 
@@ -77,8 +77,9 @@ powershell -ExecutionPolicy Bypass -File "G:\My Drive\BINDAL EXPORTS\AGENT\AGENT
 ```
 
 It restores the private files from Drive, links the memory folder (notes already on the PC are copied to
-Drive first), installs uv if missing and builds `.venv` (all extras, plus pytest, ruff, pyright). Safe to
-run again. Do not set `UV_PROJECT_ENVIRONMENT`: the venv is the project's `.venv`.
+Drive first), installs uv if missing and builds the venv in `%LOCALAPPDATA%\Ultron\venv` (all extras, plus pytest, ruff, pyright),
+setting `UV_PROJECT_ENVIRONMENT`, `PYTHONPYCACHEPREFIX` and `RUFF_CACHE_DIR` there for the user; an old `.venv`,
+`.pytest_cache` or `.ruff_cache` in the project folder is removed. Safe to run again.
 
 ### Bot runs
 

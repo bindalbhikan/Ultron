@@ -1,5 +1,7 @@
 # secrets
 .env
+# a local launcher holding a personal API key: never in this public repo
+open.py
 myntra_session.json
 myntra_session_*.json
 myntra_cookie.txt
