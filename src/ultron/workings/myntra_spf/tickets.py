@@ -8,7 +8,7 @@ Fund > Create New Claim > "Here"): an xlsx of order line ids per issue category.
       within 7 days of the delivery date. Raised from day MYNTRA_SPF_RNR_AFTER_DAYS (4) after
       delivery, so the GRN / OMSGuru have had time to book a return that did arrive.
   Return Not Received, in transit  (RTS_ORDER_WAS_NEVER_DELIVERED, description "Return Pending")
-      Still in transit, or no return tracking at all, 61 (MYNTRA_SPF_DELAY_AFTER_DAYS) to 120 days
+      Still in transit, or no return tracking at all, 63 (MYNTRA_SPF_DELAY_AFTER_DAYS) to 120 days
       from the return / RTO creation date. Until 30 Oct 2026 these went in as Delayed Returns
       (DELAYED_DELIVERED_RETURN): Myntra rejected all 906 of those ("Not_eligible_tat_less_than_120_days",
       whatever the age), while 83 in-transit returns claimed as Return Not Received at 61-113
@@ -114,7 +114,7 @@ def claim_of(r: dict, today: date, ticketed: set[str]) -> str | None:
     if not created:
         return None
     age = (today - created).days
-    lo, hi = num("MYNTRA_SPF_DELAY_AFTER_DAYS", 61), num("MYNTRA_SPF_DELAY_MAX_DAYS", 120)
+    lo, hi = num("MYNTRA_SPF_DELAY_AFTER_DAYS", 63), num("MYNTRA_SPF_DELAY_MAX_DAYS", 120)
     if not lo <= age <= hi:
         return None
     return DELAYED if str(env("MYNTRA_SPF_TRANSIT_CATEGORY", "")).upper() == "DELAYED" else TRANSIT
@@ -221,8 +221,8 @@ SJIT_NOT_RAISED = "DUE, RAISE FAILED"
 
 def sjit_window() -> tuple[int, int]:
     """(first, last) age in days of an SJIT in-transit claim: MYNTRA_SPF_SJIT_AFTER_DAYS / _MAX_DAYS, else the
-    PPMP in-transit claims' 61 / 120."""
-    return (num("MYNTRA_SPF_SJIT_AFTER_DAYS", num("MYNTRA_SPF_DELAY_AFTER_DAYS", 61)),
+    PPMP in-transit claims' 63 / 120."""
+    return (num("MYNTRA_SPF_SJIT_AFTER_DAYS", num("MYNTRA_SPF_DELAY_AFTER_DAYS", 63)),
             num("MYNTRA_SPF_SJIT_MAX_DAYS", num("MYNTRA_SPF_DELAY_MAX_DAYS", 120)))
 
 

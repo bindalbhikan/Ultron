@@ -55,7 +55,7 @@ COOLDOWN_SECONDS = 15 * 60 + 45
 
 def _windows(today: date) -> dict[int, list[tuple[date, date]]]:
     """report id -> date ranges of at most 30 days, ending yesterday; the SJIT returns report's
-    cover the SJIT in-transit claim window (returns / RTOs created 61 to 120 days ago)."""
+    cover the SJIT in-transit claim window (returns / RTOs created 63 to 120 days ago)."""
     from ..portals import myntra as mp
 
     def split(days: int, end: date = today - timedelta(days=1)) -> list[tuple[date, date]]:
@@ -66,7 +66,7 @@ def _windows(today: date) -> dict[int, list[tuple[date, date]]]:
             stop = start - timedelta(days=1)
         return list(reversed(out))
     returns = split(num("MYNTRA_SPF_RETURN_DAYS", 30))
-    lo = num("MYNTRA_SPF_SJIT_AFTER_DAYS", num("MYNTRA_SPF_DELAY_AFTER_DAYS", 61))
+    lo = num("MYNTRA_SPF_SJIT_AFTER_DAYS", num("MYNTRA_SPF_DELAY_AFTER_DAYS", 63))
     hi = num("MYNTRA_SPF_SJIT_MAX_DAYS", num("MYNTRA_SPF_DELAY_MAX_DAYS", 120))
     return {mp.RETURNS_REPORT_ID: returns, DELIVERY_REPORT_ID: returns,
             mp.REPORT_ID: split(num("MYNTRA_SPF_ORDER_DAYS", 60)),

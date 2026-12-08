@@ -15,7 +15,7 @@ def _day(days_ago: int) -> str:
 
 def test_sjit_returns_window_is_the_in_transit_claim_window():
     w = _windows(TODAY)[mp.SJIT_RETURNS_REPORT_ID]
-    assert w[0][0] == TODAY - timedelta(days=120) and w[-1][1] == TODAY - timedelta(days=61)
+    assert w[0][0] == TODAY - timedelta(days=120) and w[-1][1] == TODAY - timedelta(days=63)
     assert all((b - a).days <= 29 for a, b in w)
 
 

@@ -58,7 +58,7 @@ On demand: `/myntraspf`.
     received; raised 4 to 7 days after the delivery date (`MYNTRA_SPF_RNR_AFTER_DAYS` /
     `_MAX_DAYS`; policy: within 7 days).
   * *In transit* (`RTS_ORDER_WAS_NEVER_DELIVERED`, description "Return Pending"): in transit or no
-    return tracking; raised 61 to 120 days after the return / RTO creation date
+    return tracking; raised 63 to 120 days after the return / RTO creation date (61 until 8 Dec 2026: MAIN ticket 10817620, raised on day 61, was rejected "Not_Eligible_ticket_raised_within_60_days_TAT"; owner: 63)
     (`MYNTRA_SPF_DELAY_AFTER_DAYS` / `_MAX_DAYS`). Until 30 Oct 2026 these were *Delayed Returns*
     (`DELAYED_DELIVERED_RETURN`): Myntra rejected all 906 ("Not_eligible_tat_less_than_120_days"),
     while 83 in-transit returns claimed as Return Not Received were paid / accepted. One claim per
