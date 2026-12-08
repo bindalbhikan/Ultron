@@ -18,6 +18,7 @@ from . import model as M
 from .model import FAR, GST, Anchor, Card, Event, Grid, Style
 
 BLUE = "#1F4E78"
+NA = "NA"                               # no COST in the cost sheet (owner, 8 Dec 2026): shown as NA, never blank or 0
 TYPED = ("Recommended TP", "REMARK", "999 PRICE SET", "LIQ TP")      # the owner's own columns of TP TO SP, kept by style
 
 
@@ -213,7 +214,7 @@ def tp_to_sp(s: Sheet, ws, book: Book, grid: Grid) -> None:
             net, std = (f"INDEX({x},{m},{i})*{GST}" for x in ("Net_FF_Rates", "Fixed_Fee_Rates"))
             f["P" + a] = f"INDEX(Price_Slots,1,{i})"
             f["C" + a] = f"(INDEX(Commission_Rates,{m},{i})+N({c('Collection %')}))*{GST}"
-            f["F" + a] = (f'IF({ms}="",{net},IF(({c("TP")}+{net}/{lost}+{c("Return Charges")})/(1-{c("C" + a)}-{others})'
+            f["F" + a] = (f'IF({ms}="",{net},IF((N({c("TP")})+{net}/{lost}+{c("Return Charges")})/(1-{c("C" + a)}-{others})'
                           f'<={ms},{net},{std}))')
             f["S" + a] = f'IF({none},"",({c("TP")}+{c("F" + a)}/{lost}+{c("Return Charges")})/(1-{c("C" + a)}-{others}))'
         sells = f"{c('S01')}:{c(f'S{n:02d}')}"
@@ -230,7 +231,8 @@ def tp_to_sp(s: Sheet, ws, book: Book, grid: Grid) -> None:
               "DELTA": f'IF({none},"",{c("Payout")}-{c("TP")})'}
         card = row.style.card
         v = {"Style id ": row.style_id, "Brand": card.brand, "Category": card.category, "Gender": card.gender, "SKU": row.sku,
-             "TP": row.tp, "Return %": row.returns, "OG TP": row.cost_tp, "COST": row.cost, "Current List Price": row.price,
+             "TP": NA if row.tp is None else row.tp, "Return %": row.returns,
+             "OG TP": NA if row.cost_tp is None else row.cost_tp, "COST": NA if row.cost is None else row.cost, "Current List Price": row.price,
              "Collection %": row.style.collection, "Marketing.": card.marketing * GST, "Royalty": card.royalty * GST,
              "Return Charges": card.return_fee[2] * row.returns / (1 - row.returns) * GST, **row.typed,
              **{f"P{i:02d}": grid.label(grid.slabs, i - 1) for i in range(1, n + 1)}}

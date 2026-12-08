@@ -59,3 +59,14 @@ def test_workbook_writes(tmp_path):
     book = W.Book("MAIN", 19170, datetime(2026, 12, 8, 2), rows, [c], [e], [], FEES.table(), 0.3, 1.22)
     path = W.write(tmp_path / "MAIN SELLER ID 19170.xlsx", book)
     assert path.stat().st_size > 10_000
+
+
+def test_no_cost_is_na_never_zero(tmp_path):
+    from python_calamine import CalamineWorkbook
+    c = card()
+    c.styles = 1
+    book = W.Book("MAIN", 19170, datetime(2026, 12, 8, 2), [W.Row(1, M.Style(c), sku="X", returns=0.3, price=740.0)], [c],
+                  [], [], FEES.table(), 0.3, 1.22)
+    rows = CalamineWorkbook.from_path(str(W.write(tmp_path / "x.xlsx", book))).get_sheet_by_name("TP TO SP").to_python()
+    head, row = rows[0], rows[1]
+    assert [row[head.index(k)] for k in ("COST", "OG TP", "TP")] == ["NA", "NA", "NA"]

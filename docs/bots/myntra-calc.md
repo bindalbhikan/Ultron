@@ -19,14 +19,18 @@ same link), and one Telegram message with the links. It is the owner's hand-run 
 | GT per level | the portal's settlement calculator on style id 1 (no anchor), each GT edge found to the rupee |
 | return fee per level | the Logistics & Other Charges Rate Card PDF in force (Charges and Policies) |
 | incentive anchors, TP events | Pricing > Recommendations (`fetchRecommendationsFilter`) |
-| SKU (MASTER STYLE CODE), COST | MasterSheet, any Myntra channel, by MYNTRA STYLE ID |
+| SKU (MASTER STYLE CODE) | MasterSheet, any Myntra channel, by MYNTRA STYLE ID |
+| COST | FINAL COST of the owner's cost sheet (AGENT WORK/COST SHEET MERGE WROKING/final_single_sheet.xlsx, Drive id `COST_SHEET_ID`) by MASTER STYLE CODE; unreadable: the MasterSheet's COST (the same costs, copied at 1 AM), named on the Summary |
 | TP typed by hand, Return %, REMARK, 999 PRICE SET, LIQ TP, SP TO TP Remark | the last workbook on Drive, by style id |
+
+**Brands** (owner, 8 Dec 2026): Fashfun, Murcia, DressBerry, all about you only; EXIM every brand. The brands
+left out are named on the Summary.
 
 Royalty 1 % only for Myntra's own brands (seller marketing term `brandType` INTERNAL), else 0.
 
 **TP** of a style: the one typed by hand (a TP that differs from the last run's OG TP) is kept; otherwise
-OG TP = COST × 1.22 (the owner's MAIN calculator, Oct 2026). A style without COST and without a typed TP has an
-empty TP: the Telegram message counts them. **Return %**: kept per style; a new style gets the account's most
+OG TP = COST × 1.22 (22 % margin on cost, owner). A style whose SKU is not in the cost sheet shows **NA** in COST,
+OG TP and TP (owner, 8 Dec 2026: never blank or 0), unless a TP was typed; the Telegram message counts them. **Return %**: kept per style; a new style gets the account's most
 common Return %.
 
 **Pricing rules** (`myntra_calc/model.py`; the workbook's formulas are the same steps, checked cell for cell

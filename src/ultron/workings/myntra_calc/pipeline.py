@@ -3,9 +3,11 @@
 The owner's tool (PRICING/MYNTRA CAL V2) needed its inputs by hand; here everything is read fresh, read only:
   portal (portals/myntra_pricing.py)   the account's style list, recommendations (incentive anchors, TP events), the rate
                                        card terms per brand / article type, GT per level, the logistics rate card PDF
-  MasterSheet (core/master_sheet.py)   MASTER STYLE CODE (the SKU column) and COST of each style id
+  MasterSheet (core/master_sheet.py)   MASTER STYLE CODE (the SKU column) of each style id
+  the owner's cost sheet (COST_SHEET_ID)  FINAL COST of each MASTER STYLE CODE (else the MasterSheet's COST)
   the last workbook on Drive           the owner's own columns (TP typed by hand, Return %, REMARK, 999 PRICE SET, LIQ TP)
 
+Brands: Fashfun, Murcia, DressBerry, all about you; EXIM every brand.
 TP of a style: the one the owner typed (a TP that is not the last run's OG TP), else COST x MARKUP (OG TP).
 Every Brand-Category is checked against the portal's own settlement calculator; a difference is named on the Summary.
 An account that fails (no session, a portal error) is left out and named; its Drive workbook stays as it was.
@@ -23,7 +25,7 @@ import polars as pl
 
 from ..core import clients, telegram
 from ..core.app import run_bot
-from ..core.config import output_dir
+from ..core.config import output_dir, required
 from ..portals.myntra import ACCOUNTS
 from ..portals.myntra_pricing import Pricing, Refused
 from . import model as M
@@ -34,6 +36,8 @@ log = logging.getLogger("bindal.myntra_calc")
 FOLDER = ("MYNTRA", "CALCULATOR")       # Drive AGENT WORK/MYNTRA/CALCULATOR
 MARKUP = 1.22                           # OG TP = COST x 1.22 (the owner's calculator, MAIN, Oct 2026)
 ROYALTY = 0.01                          # Myntra's own brands (brandType INTERNAL) pay 1 % royalty; seller brands none
+BRANDS = ("Fashfun", "Murcia", "DressBerry", "all about you")    # the owner's brands, 8 Dec 2026 (case does not count)
+ALL_BRANDS = ("EXIM",)                  # accounts whose every brand is priced
 RETURNS = 0.30                          # Return % of a style the last workbook did not have, when it had none at all
 CHECK_LP = (199, 299, 399, 499, 599, 699, 799, 899, 999, 1199, 1499, 1999)      # List Prices checked per Brand-Category
 TRIES = 5                               # styles tried per brand / article type for the portal's style view
@@ -91,6 +95,20 @@ def _dmy(text) -> date | None:
         return datetime.strptime(str(text).strip(), "%d/%m/%Y").date() if text else None
     except ValueError:
         return None
+
+
+def costs(dest: Path) -> tuple[dict[str, float] | None, str]:
+    """MASTER STYLE CODE -> FINAL COST of the owner's merged cost sheet (AGENT WORK/COST SHEET MERGE WROKING/
+    final_single_sheet.xlsx, found by its Drive id COST_SHEET_ID; owner, 8 Dec 2026). (None, why) when it cannot be read:
+    the MasterSheet's COST column (filled from the same file at 1 AM) is used then, and the Summary says so."""
+    from ..core.drive import DriveFile
+    from ..master_sheet import cost_sheet
+    try:
+        found, twice = cost_sheet.parse(DriveFile(required("COST_SHEET_ID")).download(dest / "cost.xlsx"))
+    except Exception as exc:  # noqa: BLE001 - the MasterSheet's copy of the same costs is the fallback
+        log.warning("Cost sheet not read: %s", exc)
+        return None, f"cost sheet not read ({str(exc)[:120]}): the MasterSheet's COST used"
+    return found, f"{len(found):,} SKUs, FINAL COST of the cost sheet" + (f"; {len(twice)} with two costs left blank" if twice else "")
 
 
 def master(dest: Path) -> dict[int, tuple[str, float | None]]:
@@ -226,12 +244,15 @@ def live_quotes(pricing: Pricing, views: dict, rows: list[W.Row], events: dict) 
     return loose, lowered
 
 
-def build(account: str, today: date, fees_cache: dict, ms_rows: dict, dest: Path) -> tuple[W.Book, dict]:
+def build(account: str, today: date, fees_cache: dict, ms_rows: dict, cost: tuple, dest: Path) -> tuple[W.Book, dict]:
     seller = ACCOUNTS[account]
     portal = clients.myntra(account)
     pricing = Pricing(portal, seller)
     try:
-        styles = style_list(portal.style_list(), today)
+        every = style_list(portal.style_list(), today)
+        styles = every if account in ALL_BRANDS else every.filter(
+            pl.col("BRAND").str.strip_chars().str.to_lowercase().is_in([b.lower() for b in BRANDS]))
+        other = sorted(set(every["BRAND"]) - set(styles["BRAND"]))
         try:
             recs, no_recs = pricing.recommendations(), ""
         except Refused as exc:      # FMCC's login, 8 Dec 2026: "PartnerType or userId is null or invalid"
@@ -306,6 +327,7 @@ def build(account: str, today: date, fees_cache: dict, ms_rows: dict, dest: Path
     old, old_path = previous(account, dest)
     kept = [num(x.get("Return %")) for x in old.values() if num(x.get("Return %")) is not None]
     default_returns = Counter(kept).most_common(1)[0][0] if kept else RETURNS
+    cost_sheet, cost_note = cost
     rows: list[W.Row] = []
     for r in styles.iter_rows(named=True):
         sid, card = r["STYLE ID"], cards.get((r["BRAND"], r["ARTICLE TYPE"]))
@@ -313,6 +335,8 @@ def build(account: str, today: date, fees_cache: dict, ms_rows: dict, dest: Path
             continue
         card.styles += 1
         sku, cost = ms_rows.get(sid, ("", None))
+        if cost_sheet is not None:
+            cost = cost_sheet.get(sku.upper()) if sku else None
         cost_tp = round(cost * MARKUP, 2) if cost else None
         was = old.get(sid, {})
         typed_tp, was_og = num(was.get("TP")), num(was.get("OG TP"))
@@ -347,11 +371,14 @@ def build(account: str, today: date, fees_cache: dict, ms_rows: dict, dest: Path
                   returns=default_returns, markup=MARKUP)
     book.notes = [
         ("Built", f"{book.built:%d %b %Y %H:%M}"),
-        ("Styles (portal style list)", f"{len(rows):,} of {styles.height:,}"),
+        ("Styles (portal style list)", f"{len(rows):,} of {every.height:,}"),
+        ("Brands", "every brand" if account in ALL_BRANDS else ", ".join(BRANDS)
+         + (f" (left out: {', '.join(other)})" if other else "")),
+        ("COST", cost_note),
         ("Brand-Categories", len(cards)),
         ("Checked against the portal", f"{equal:,} of {checked:,} prices equal within Rs 1"),
         ("TP", f"typed by hand where it differs from OG TP, else COST x {MARKUP:g} (OG TP)"),
-        ("Styles without COST in the MasterSheet", no_cost),
+        ("Styles without COST (SKU not in the cost sheet)", no_cost),
         ("Return % of new styles", default_returns),
         ("Return fee", rate_card_name),
         ("Anchors corrected by the portal's live quote", f"{loose:,} not enforced yet (Cap in force No (portal)), "
@@ -381,11 +408,12 @@ def run(args) -> int:
     if unknown:
         raise ValueError(f"unknown Myntra account {', '.join(unknown)} (known: {', '.join(ACCOUNTS)})")
     ms_rows = master(out / "cache")
+    cost = costs(out / "cache")
     fees_cache: dict = {}
     lines, failed = [f"🧮 <b>Myntra calculator · {today:%d %b}</b>"], []
     for account in accounts:
         try:
-            book, st = build(account, today, fees_cache, ms_rows, out / "cache" / account)
+            book, st = build(account, today, fees_cache, ms_rows, cost, out / "cache" / account)
             path = W.write(out / file_name(account), book)
             link = "" if args.no_upload else upload(path)
             name = f'<a href="{link}">{account}</a>' if link else account
