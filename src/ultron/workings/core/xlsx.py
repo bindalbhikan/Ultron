@@ -42,14 +42,16 @@ def write_sheets(path, sheets: dict | list, *, bold_header: bool = False, freeze
                  auto_width: bool = False, max_width: int = 60, autofilter: bool = False,
                  column_widths: list[tuple[int, int, float]] | None = None, links: bool = False,
                  header_format: dict | None = None, constant_memory: bool = False,
-                 merges: dict[str, list] | None = None, date_format: str | None = None) -> Path:
+                 merges: dict[str, list] | None = None, date_format: str | None = None,
+                 datetime_format: str | None = None) -> Path:
     """{sheet: (headers, rows)} or [(sheet, headers, rows), ...] (a name may repeat) -> one xlsx at path (its
     folder made); the path. header_format: the header row's xlsxwriter format (e.g. ACCENT2_HEADER), else bold_header
     makes it bold. freeze: True = the header row, or (rows, columns); autofilter over the header and rows;
     column_widths: (first column, last column, width) each; links: a text starting with http(s):// as a clickable link.
     merges: sheet name -> merged ranges ((first row, first col), (last row, last col)), 0-based with the header as row
     0, as python-calamine's merged_cell_ranges gives them (an owner's sheet keeps its merged cells; not with
-    constant_memory). date_format: the number format of a day (default yyyy-mm-dd)."""
+    constant_memory). date_format: the number format of a day (default yyyy-mm-dd); datetime_format: of a date with its time
+    (default yyyy-mm-dd hh:mm:ss)."""
     if merges and constant_memory:
         raise ValueError("merged cells cannot be written with constant_memory")
     import xlsxwriter
@@ -58,7 +60,7 @@ def write_sheets(path, sheets: dict | list, *, bold_header: bool = False, freeze
     wb = xlsxwriter.Workbook(str(path), {"constant_memory": constant_memory, "strings_to_numbers": False, "strings_to_formulas": False,
                                          "strings_to_urls": False, "nan_inf_to_errors": True})
     head = (wb.add_format(header_format) if header_format else wb.add_format({"bold": True}) if bold_header else None)
-    when = wb.add_format({"num_format": "yyyy-mm-dd hh:mm:ss"})
+    when = wb.add_format({"num_format": datetime_format or "yyyy-mm-dd hh:mm:ss"})
     day = wb.add_format({"num_format": date_format or "yyyy-mm-dd"})
     taken: set[str] = set()
     items = [(n, h, r) for n, (h, r) in sheets.items()] if isinstance(sheets, dict) else list(sheets)

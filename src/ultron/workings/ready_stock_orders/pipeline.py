@@ -31,7 +31,7 @@ log = logging.getLogger("bindal.ready_stock_orders")
 FOLDER = "READY STOCK ORDER TRACKING"
 MASTER = "READY STOCK MASTER SHEET.xlsx"
 ORDERS = "ORDER SHEET.xlsx"
-HEAD = ["DATE", "PORTAL", "ORDER ID", "SKU", "QTY", "STATUS", "REMARK"]
+HEAD = ["DATE", "PORTAL", "ORDER ID", "SKU", "QTY", "STATUS", "REMARK"]   # DATE: order date and time (owner, 8 Dec 2026)
 FIRST_DAY = date(2026, 12, 1)       # the owner's start (8 Dec 2026)
 SHOW_SKUS = 10                      # more new-order SKUs than this go to Telegram as a sheet (owner, 8 Dec 2026)
 
@@ -54,14 +54,15 @@ def read_master(path: Path) -> dict[str, str]:
     return out
 
 
-def as_day(v) -> date | None:
+def as_when(v) -> datetime | None:
+    """A DATE cell as a date with its time (an old row with only a day: midnight)."""
     if isinstance(v, datetime):
-        return v.date()
-    if isinstance(v, date):
         return v
-    for fmt in ("%d-%m-%Y", "%Y-%m-%d", "%d/%m/%Y", "%d-%b-%Y"):
+    if isinstance(v, date):
+        return datetime(v.year, v.month, v.day)
+    for fmt in ("%d-%m-%Y %I:%M %p", "%d-%m-%Y %H:%M", "%d-%m-%Y", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d/%m/%Y", "%d-%b-%Y"):
         try:
-            return datetime.strptime(str(v).strip(), fmt).date()
+            return datetime.strptime(str(v).strip(), fmt)
         except ValueError:
             pass
     return None
@@ -87,7 +88,7 @@ def read_orders(path: Path | None) -> tuple[list[str], dict[str, list[list]]]:
             for r in rows[1:]:
                 row = [r[i] if i < len(r) else "" for i in idx]
                 if any(str(v).strip() for v in row if v is not None):
-                    row[0] = as_day(row[0]) or row[0]
+                    row[0] = as_when(row[0]) or row[0]
                     body.append(row)
             names.append(name)
             out[name] = body
@@ -114,7 +115,7 @@ def ready_lines(lines: list[dict], skus: dict[str, str], portals: dict[str, str]
             key = (norm(r["order"]), sku)
             row = out.get(key)
             if row is None:
-                out[key] = [r["day"], portals.get(r["channel"], r["channel"]), r["order"], sku, qty, r["status"]]
+                out[key] = [r["ordered"], portals.get(r["channel"], r["channel"]), r["order"], sku, qty, r["status"]]
             else:
                 row[4] += qty
                 if r["status"] and r["status"] not in row[5].split(" / "):
@@ -141,9 +142,8 @@ def merge(names: list[str], sheets: dict[str, list[list]], found: dict[tuple[str
     for key, new in found.items():
         row = where.get(key)
         if row is not None:
-            if str(row[5] or "") != new[5] or row[4] != new[4]:
-                changed += str(row[5] or "") != new[5]
-                row[4], row[5] = new[4], new[5]
+            changed += str(row[5] or "") != new[5]
+            row[0], row[4], row[5] = new[0], new[4], new[5]   # DATE: the order time (rows from before had only the day)
             continue
         name = month_sheet(new[0])
         if name not in sheets:
@@ -152,7 +152,7 @@ def merge(names: list[str], sheets: dict[str, list[list]], found: dict[tuple[str
         sheets[name].append([*new, ""])
         added.append(new)
     for name in sheets:
-        sheets[name].sort(key=lambda r: (r[0] if isinstance(r[0], date) else date.max, str(r[2])))
+        sheets[name].sort(key=lambda r: (r[0] if isinstance(r[0], datetime) else datetime.max, str(r[2])))
     return names, sheets, added, changed
 
 
@@ -177,7 +177,7 @@ def run(args) -> int:
     names, sheets, added, changed = merge(names, sheets, found)
 
     out = write_sheets(work / ORDERS, [(n, HEAD, sheets[n]) for n in names], bold_header=True, freeze=True,
-                       autofilter=True, auto_width=True, date_format="dd-mm-yyyy")
+                       autofilter=True, auto_width=True, datetime_format="dd-mm-yyyy hh:mm AM/PM")
     if args.no_upload:
         print(f"Not uploaded: {out}")
     else:
@@ -199,7 +199,7 @@ def run(args) -> int:
     if units and not listed:
         sheet = write_sheets(work / f"NEW ORDERS {today:%d-%m-%Y}.xlsx",
                              [("BY SKU", ["SKU", "QTY"], list(units.items())), ("NEW ORDERS", HEAD[:6], added)],
-                             bold_header=True, freeze=True, autofilter=True, auto_width=True, date_format="dd-mm-yyyy")
+                             bold_header=True, freeze=True, autofilter=True, auto_width=True, datetime_format="dd-mm-yyyy hh:mm AM/PM")
         if args.no_telegram:
             print(f"New orders sheet: {sheet}")
         else:
