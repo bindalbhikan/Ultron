@@ -66,6 +66,10 @@ const COMMANDS = {
              } },
   fklisting: { workflow: "flipkart-listing-file.yml", icon: "📄", name: "Flipkart listing file", portal: "flipkart", minutes: 3,
                examples: ["/fklisting"], inputs: none("/fklisting") },
+  mycalc: { workflow: "myntra-calc.yml", icon: "🧮", name: "Myntra calculator", portal: "myntra", minutes: 15,
+            examples: ["/mycalc", "/mycalc MAIN"],
+            inputs: (args) => args.length === 0 ? {} : args.length === 1 && /^[A-Za-z,]+$/.test(args[0])
+              ? { accounts: args[0].toUpperCase() } : "Use /mycalc or /mycalc MAIN,DBCC" },
   fkcalc: { workflow: "flipkart-calc.yml", icon: "🧮", name: "Flipkart calculator", portal: "flipkart", minutes: 8,
             examples: ["/fkcalc"], inputs: none("/fkcalc") },
   fktat: { workflow: "flipkart-tat.yml", icon: "📦", name: "Flipkart TAT", portal: "flipkart", chat: true, minutes: 6,
@@ -305,6 +309,7 @@ const SCHEDULE = [
   // the one SKU master every working and the agent read (AGENT WORK/MASTER SHEET/MasterSheet.xlsx), rebuilt from
   // OMSGuru's channel listings before the day's first report (19:30 UTC = 1:00 AM IST the next day)
   { ist: "1:00 AM daily", cron: "30 19 * * *", cmd: "mastersheet" },
+  { ist: "2:00 AM daily", cron: "30 20 * * *", cmd: "mycalc" },
 ];
 
 // The button menu. Every screen edits the same message. Button data (64 bytes at most):
@@ -334,6 +339,7 @@ const SCREENS = {
       [["🚚 Courier scorecard", "r:myntratat"], ["🔑 Login check", "a:mlogin"]],
       [["📈 Orders yesterday", "a:myn_orders"], ["🏷 Zero TD", "r:myntrazerotd"]],
       [["🎨 Colour grouping", "m:grouping"], ["🗄 Order + return history", "c:myntrahistory"]],
+      [["🧮 Calculator (TP ↔ SP)", "r:mycalc"]],
       back(),
     ],
   },

@@ -131,8 +131,8 @@ def line_formulas(c) -> dict[str, str]:
         "TP Opt-in": f'IF({c("TP Limit")}="","",IF(COUNTIFS(TP_Optin,"Yes",{event})>0,"Yes","No"))',
         "TP Comm %": f'IF({c("TP Limit")}="","",_xlfn.MAXIFS(TP_Comm,{event},TP_Settle,{c("TP Limit")}))',
         "TP Fixed Fee": f'IF({c("TP Limit")}="","",_xlfn.MAXIFS(TP_FF,{event},TP_Settle,{c("TP Limit")}))',
-        "Anchor Max LP": f'IFERROR(INDEX(Anchor_Max_LP,MATCH({style},Anchor_Styles,0)),"")',
-        "Anchor Max Sell": f'IFERROR(INDEX(Anchor_Max_Sell,MATCH({style},Anchor_Styles,0)),"")',
+        "Anchor Max LP": f'IFERROR(IF(LEFT(INDEX(Anchor_Cap,MATCH({style},Anchor_Styles,0)),3)="Yes",INDEX(Anchor_Max_LP,MATCH({style},Anchor_Styles,0)),""),"")',
+        "Anchor Max Sell": f'IFERROR(IF(LEFT(INDEX(Anchor_Cap,MATCH({style},Anchor_Styles,0)),3)="Yes",INDEX(Anchor_Max_Sell,MATCH({style},Anchor_Styles,0)),""),"")',
     }
 
 
@@ -142,7 +142,8 @@ def line_values(row: Row, ln: M.Line | None, grid: Grid) -> dict:
     v = {"Level": s.card.level_name, "Brand-Category": s.card.key, "TP Limit": e.settlement if e else "",
          "TP Opt-in": ("Yes" if e.opted else "No") if e else "", "TP Comm %": e.commission if e else "",
          "TP Fixed Fee": e.fee if e else "", "Incentive Opt-in": ("Yes" if a.opted else "No") if a else "",
-         "Anchor Max LP": (a.max_lp or "") if a else "", "Anchor Max Sell": (a.max_sell or "") if a else ""}
+         "Anchor Max LP": (a.max_lp or "") if a and a.enforced else "",
+         "Anchor Max Sell": (a.max_sell or "") if a and a.enforced else ""}
     if ln:
         v |= {"GT Charges": ln.gt, "Sell Price": ln.sell, "Slab Slot": ln.slot,
               "Slab Price Point": grid.label(grid.slabs, ln.slot - 1), "Comm %": ln.comm_pct, "Comm": ln.comm,
@@ -233,11 +234,12 @@ def tp_to_sp(s: Sheet, ws, book: Book, grid: Grid) -> None:
              "Collection %": row.style.collection, "Marketing.": card.marketing * GST, "Royalty": card.royalty * GST,
              "Return Charges": card.return_fee[2] * row.returns / (1 - row.returns) * GST, **row.typed,
              **{f"P{i:02d}": grid.label(grid.slabs, i - 1) for i in range(1, n + 1)}}
-        priced = M.price_for(row.style, grid, row.tp, row.returns) if row.tp else None
+        priced = M.price_for(row.style, grid, row.tp or 0, row.returns)        # F / C have values without a TP too
+        v |= {f"{b}{i:02d}": x for b, xs in (("F", priced.fees), ("C", priced.commissions)) for i, x in enumerate(xs, 1)}
+        priced = priced if row.tp else None
         v |= line_values(row, priced and priced.line, grid)
         if priced:
-            for b, xs in (("F", priced.fees), ("C", priced.commissions), ("S", priced.sells)):
-                v |= {f"{b}{i:02d}": x for i, x in enumerate(xs, 1)}
+            v |= {f"S{i:02d}": x for i, x in enumerate(priced.sells, 1)}
             v |= {"SP": priced.sp, "List Price": priced.lp, "DELTA": priced.line.payout - row.tp,
                   "TP Sell": priced.tp_sell if priced.tp_sell is not None else ""}
         p.write(r, f, v)
@@ -394,31 +396,33 @@ def parameters(s: Sheet, ws: dict, book: Book, grid: Grid) -> None:
 def style_anchor(s: Sheet, ws, book: Book) -> None:
     ws.write(0, 0, "Fetched", s.bold)
     ws.write_datetime(0, 1, book.built, s.accent_day)
-    ws.write(0, 3, "Incentive: only while List Price <= Max List Price = Anchor Price x (1 + Tolerance %). Anchor Price = List "
-                   "Price where the settlement with the incentive is the Anchor Settlement.")
+    ws.write(0, 3, "Incentive: only while List Price <= Max List Price = Anchor Price x (1 + Tolerance %), where Cap in force "
+                   "is Yes. Anchor Price = List Price where the settlement with the incentive is the Anchor Settlement. (portal): the "
+                   "style's live quote at its List Price disagreed, so No = the incentive is paid above Max List Price (an anchor "
+                   "not enforced yet); Yes (portal) = Max List Price lowered to below the List Price, where it is not paid.")
     ws.write(1, 3, "TP event: the style's own TP Comm % / TP Fixed Fee (with GST) while the settlement is within the TP "
                    "Settlement of the event running on the Pricing Date.")
     cards = {r.style_id: r.style.card for r in book.rows}
     for r, a in enumerate(book.anchors, 4):
         c = cards[a.style]
         for i, x in enumerate((a.style, c.brand, c.category, a.settlement, a.tolerance, a.price, a.max_lp, a.max_sell,
-                               "Yes" if a.opted else "No", a.updated)):
+                               "Yes" if a.opted else "No", a.updated, a.cap)):
             put(ws, r, i, x)
     s.table(ws, "Style_Anchor", 3, 0, ["Style id", "Brand", "Category", "Anchor Settlement", "Tolerance %", "Anchor Price",
-                                       "Max List Price", "Max Sell Price", "Opt-in", "Updated"], len(book.anchors))
+                                       "Max List Price", "Max Sell Price", "Opt-in", "Updated", "Cap in force"], len(book.anchors))
     for r, e in enumerate(book.events, 4):
         for i, (x, f) in enumerate(((e.style, None), (cards[e.style].brand, None), (e.settlement, None), (e.start, s.day),
                                     (e.end, s.day), (e.cohort, None), ("Yes" if e.opted else "No", None),
-                                    (e.commission, s.pct2), (e.fee, None)), 11):
+                                    (e.commission, s.pct2), (e.fee, None)), 12):
             put(ws, r, i, x, f)
-    s.table(ws, "TP_Windows", 3, 11, ["Style id", "Brand", "TP Settlement", "From", "To", "Cohort", "Opt-in", "TP Comm %",
+    s.table(ws, "TP_Windows", 3, 12, ["Style id", "Brand", "TP Settlement", "From", "To", "Cohort", "Opt-in", "TP Comm %",
                                       "TP Fixed Fee"], len(book.events))
-    for rows, names in ((book.anchors, (("Anchor_Styles", 0), ("Anchor_Max_LP", 6), ("Anchor_Max_Sell", 7), ("Anchor_Optin", 8))),
-                        (book.events, (("TP_Styles", 11), ("TP_Settle", 13), ("TP_From", 14), ("TP_To", 15), ("TP_Optin", 17),
-                                       ("TP_Comm", 18), ("TP_FF", 19)))):
+    for rows, names in ((book.anchors, (("Anchor_Styles", 0), ("Anchor_Max_LP", 6), ("Anchor_Max_Sell", 7), ("Anchor_Optin", 8), ("Anchor_Cap", 10))),
+                        (book.events, (("TP_Styles", 12), ("TP_Settle", 14), ("TP_From", 15), ("TP_To", 16), ("TP_Optin", 18),
+                                       ("TP_Comm", 19), ("TP_FF", 20)))):
         for name, c in names:
             s.name(name, "Style Anchor", 4, c, 3 + max(len(rows), 1), c)
-    ws.set_column(0, 19, 13)
+    ws.set_column(0, 20, 13)
     ws.freeze_panes(4, 0)
 
 

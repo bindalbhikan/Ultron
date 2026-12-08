@@ -124,15 +124,21 @@ class Pricing:
             return None
 
     def _quote(self, kind: str, style: dict, style_id: int, **value) -> dict:
-        now = datetime.now(timezone.utc)
         body = {k: style.get(k) for k in ("brand", "article", "articleTypeName", "gender", "masterCategory", "articleLevel")}
-        got = self.ask("POST", f"{PRICING}/settlement-pricing/calculate/{kind}", json={
-            **body, "styleId": int(style_id), "mrp": 100_000, "startTime": f"{now:%Y-%m-%dT%H:%M:%S}.000Z",
-            "endTime": f"{now + timedelta(days=180):%Y-%m-%dT%H:%M:%S}.000Z", **value}).get("result") or {}
-        split = (got.get("fulfillmentBreakdowns") or {}).get(self.fulfilment)
-        if not split:
-            raise Refused(f"no {self.fulfilment} breakdown for style {style_id}")
-        return {**split, "card": got.get("rateCardType") or ""}
+
+        def once():
+            now = datetime.now(timezone.utc)
+            got = self.ask("POST", f"{PRICING}/settlement-pricing/calculate/{kind}", json={
+                **body, "styleId": int(style_id), "mrp": 100_000, "startTime": f"{now:%Y-%m-%dT%H:%M:%S}.000Z",
+                "endTime": f"{now + timedelta(days=180):%Y-%m-%dT%H:%M:%S}.000Z", **value}).get("result") or {}
+            split = (got.get("fulfillmentBreakdowns") or {}).get(self.fulfilment)
+            if not split:       # now and then an answer without it (MAIN, 8 Dec 2026); asked again it comes
+                raise ConnectionError(f"no {self.fulfilment} breakdown for style {style_id}")
+            return {**split, "card": got.get("rateCardType") or ""}
+        try:
+            return retry_call(once, tries=3, wait=lambda n: 2 * n, on=(ConnectionError,), log=log, what=f"{kind} quote")
+        except ConnectionError as exc:
+            raise Refused(str(exc)) from None
 
     def settlement_at(self, style: dict, price: float, style_id: int = CLEAN_STYLE) -> dict:
         """The portal's breakdown (gtaFee, commissionPercentage, fixedFee, settlementAmount, ...) of a selling price."""

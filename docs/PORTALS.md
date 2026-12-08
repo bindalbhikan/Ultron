@@ -46,6 +46,16 @@ here is a secret. Each section ends with the lessons that cost a run to learn.
   5 Nov only up to 03:28, one asked for at 09:36 held all of 5 Nov. `data_stamp` (newest time in any
   date column) tells how fresh a file is; `reports()` (SJIT, TAT) counts a job's days only up to the
   day before it. `ensure` / `exact_job` users (portal sale, monthly, returns) do not check this yet.
+* **Pricing** (`portals/myntra_pricing.py`, read only; the Myntra calculator, 8 Dec 2026): recommendations
+  (`fetchRecommendationsFilter`, 100 a page: INCENTIVE anchors with `recommendedSettlementAmount` + tolerance, TP
+  events with their window and PPMP breakdown; the same TP event can have two records, the latest counts; its
+  `currentSettlementAmount` can be days old: use a live quote), the contract (`vendorService/contract/v2`) and the
+  rate card terms (`/terms/search/v2/bulk`: commission slabs with GST, fixed fee slabs without GST with
+  `incentiveValue`, seller marketing `contributionPercentage` + `brandType`), `settlement-pricing/view` (a style's
+  brand / article codes, gender, level) and `calculate/CALCULATE_SETTLEMENT_AMOUNT` (style id 1 = no anchor), the
+  logistics rate card PDF (`rate-cards/ratecard/user` + `file-manager/getDownloadUrl`). FMCC's login is refused
+  recommendations ("PartnerType or userId is null or invalid"). Now and then a quote has no PPMP breakdown or
+  answers 5xx: asked again. A fixed fee slab "start 250" is charged above 250.
 * Buyer site (`www.myntra.com`): fixed rule, bots read it with Scrapy spiders only, no browser. On
   4 Nov 2026 a Patchright page load failed with `ERR_HTTP2_PROTOCOL_ERROR` (bundled Chromium and
   installed Chrome), while the Scrapy zero TD run from the office PC took 94 seconds. GitHub's

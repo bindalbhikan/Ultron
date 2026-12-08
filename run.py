@@ -37,6 +37,7 @@
   stock-update 10 AM: the last run's ready stock out of OMSGuru, today's in  python run.py stock-update --help
   master-sheet 1 AM daily, MasterData of the SKU master from OMSGuru  python run.py master-sheet --help
   ready-stock-orders 10 AM: OMSGuru orders of the ready stock SKUs, with status  python run.py ready-stock-orders --help
+  myntra-calc 2 AM daily, Myntra TP / SP calculator per account  python run.py myntra-calc --help
 """
 import importlib
 import sys
@@ -66,7 +67,8 @@ BOTS = {"sale": "ultron.workings.sale.pipeline", "vms": "ultron.workings.vms.pip
         "flipkart-listing-file": "ultron.workings.flipkart_price.listing_file",
         "stock-update": "ultron.workings.stock_update.pipeline",
         "master-sheet": "ultron.workings.master_sheet.pipeline",
-        "ready-stock-orders": "ultron.workings.ready_stock_orders.pipeline"}
+        "ready-stock-orders": "ultron.workings.ready_stock_orders.pipeline",
+        "myntra-calc": "ultron.workings.myntra_calc.pipeline"}
 
 
 def main(argv: list[str]) -> int:

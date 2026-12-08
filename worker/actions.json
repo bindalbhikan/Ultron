@@ -455,6 +455,27 @@
     "chat": false,
     "fields": {}
   },
+  "mycalc": {
+    "workflow": "myntra-calc.yml",
+    "inputs": [
+      "accounts",
+      "no_upload"
+    ],
+    "about": "Myntra calculator: one TP / SP workbook per Myntra account. inputs: accounts=MAIN,DBCC (empty = all), no_upload=1 for a test run",
+    "chat": false,
+    "fields": {
+      "accounts": {
+        "description": "Myntra accounts, e.g. MAIN,DBCC (empty = every account)",
+        "default": "",
+        "type": "string"
+      },
+      "no_upload": {
+        "description": "1 = test run: the workbooks only as the run's artifact, Drive not changed",
+        "default": "",
+        "type": "string"
+      }
+    }
+  },
   "stockupdate": {
     "workflow": "stock-update.yml",
     "inputs": [

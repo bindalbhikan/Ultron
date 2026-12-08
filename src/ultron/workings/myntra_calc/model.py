@@ -10,7 +10,8 @@ Words (the owner's tool, PRICING/MYNTRA CAL V2):
 
 Which rates a style gets at a price:
   1. its TP event's own commission and fee, while the settlement on them is within the event's TP settlement
-  2. the rate card less the fixed fee incentive, while the List Price is within the style's anchor (x 1 + tolerance)
+  2. the rate card less the fixed fee incentive, while the List Price is within the style's anchor (x 1 + tolerance);
+     a style without an anchor, or whose anchor the portal does not enforce yet, gets the incentive at any price
   3. the plain rate card
 The collection fee (0-2 %, per style) is charged with 2 and 3, not with a TP event.
 """
@@ -84,6 +85,8 @@ class Anchor:
     price: float | None = None
     max_lp: float | None = None
     max_sell: float | None = None
+    enforced: bool = True                   # False: the portal gives the incentive above Max List Price today
+    cap: str = "Yes"                        # Cap in force: Yes / Yes (portal): lowered to the live quote / No (portal)
 
 
 @dataclass
@@ -150,8 +153,16 @@ def rates(style: Style, lp: float) -> tuple[str, float, float, float]:
     return "INCENTIVE" if off else "STANDARD", at(card.commission, sell), at(card.fee, sell) - off, style.collection
 
 
+def capped(style: Style) -> Anchor | None:
+    """The style's anchor when it caps the incentive. An anchor the portal does not enforce yet (8 Dec 2026: MAIN's
+    anchors re-issued that night, its live quotes still had the incentive above Max List Price) caps nothing."""
+    a = style.anchor
+    return a if a is not None and a.enforced and a.max_lp is not None else None
+
+
 def within_anchor(style: Style, lp: float) -> bool:
-    return style.anchor is None or style.anchor.max_lp is None or lp <= style.anchor.max_lp
+    a = capped(style)
+    return a is None or lp <= a.max_lp
 
 
 def settlement(style: Style, lp: float) -> float:
@@ -228,7 +239,7 @@ def price_for(style: Style, grid: Grid, tp: float, returns: float) -> Priced:
     card, e, a = style.card, style.event, style.anchor
     back = card.return_fee[2] * returns / (1 - returns) * GST
     others = (card.royalty + card.marketing) * GST + TDS_TCS
-    max_sell = a.max_sell if a else None
+    max_sell = a.max_sell if capped(style) else None
 
     def solve(c: float, f: float) -> float:              # c and f with GST
         return (tp + f / (1 - returns) + back) / (1 - c - others)
