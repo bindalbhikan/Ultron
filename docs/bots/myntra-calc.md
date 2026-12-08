@@ -65,5 +65,12 @@ rupees at some prices (V2's own run by hand, 21 Oct: 33 OK, 9 off); TP TO SP 2,2
 headers as V2's file; TPs differ from the owner's 21 Oct file only where the cost sheet's cost changed since.
 First V2 run on GitHub (8 Dec, run 48041886631): about 38 min for the four accounts (V2 scans every
 Brand-Category on the portal, ~120 calls each; the earlier 16 min run was the pre-V2 code). Verify: MAIN 30 OK / 6 off,
-32207 15 / 7, 35426 21 / 6, EXIM 0 / 4 (its styles sit near the 500 and 1150 price bands: calc SP one band higher,
-otherwise ~12 rupees above the portal). V2's formulas stay as the owner's tool has them; differences are only reported.
+32207 15 / 7, 35426 21 / 6, EXIM 0 / 4.
+**Incentive anchors** (owner, 8 Dec 2026: "correct calculator in all accounts"): the anchor the portal applies is the
+listing's `currentListingPriceBreakdown.anchorSettlement`, not `recommendedSettlementAmount` (Myntra's suggestion; the
+owner's scanner read that one). A bag recommendation (`bagConfigId`) without an anchorSettlement is no anchor: the
+portal gives the incentive rates at every price. With the listing's anchor (checked on the same run): EXIM 4 / 0,
+MAIN 32 / 4, 32207 17 / 5. Left: TP styles (DressBerry Tops), a 1-rupee rounding at a few prices, two styles that turn
+STANDARD with no anchor on the listing (MAIN DressBerry Shirts, 32207 Murcia Dresses), and FMCC (35426), whose login is
+refused Recommendations, so its anchors cannot be read. A Brand-Category scan that fails is asked once more (EXIM
+Chemistry Dresses was left with no GT, so its SP lacked the delivery charge). V2's formulas are unchanged.

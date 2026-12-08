@@ -20,14 +20,21 @@ def test_segments_as_the_scanner():
 
 
 def test_anchor_lines(monkeypatch):
-    recs = [{"sourceType": "INCENTIVE", "styleId": 19678618, "recommendedSettlementAmount": 502.0, "optInStatus": True,
+    # the anchor is the listing's anchorSettlement, not the recommended settlement; a bag recommendation without one
+    # is no anchor (the portal gives it the incentive rates at every price)
+    recs = [{"sourceType": "INCENTIVE", "styleId": 19678618, "recommendedSettlementAmount": 480.0, "optInStatus": True,
              "updatedOn": "2026-10-20T18:10:12.000+05:30", "styleMeta": {"brandName": "Fashfun"},
-             "currentListingPriceBreakdown": {"tolerance": 0.5}},
+             "currentListingPriceBreakdown": {"tolerance": 0.5, "anchorSettlement": 502.0}},
             {"sourceType": "INCENTIVE", "styleId": 19678618, "recommendedSettlementAmount": 400, "optInStatus": False,
-             "updatedOn": "2026-10-01T00:00:00.000+05:30", "styleMeta": {"brandName": "Fashfun"}}]
+             "updatedOn": "2026-10-01T00:00:00.000+05:30", "styleMeta": {"brandName": "Fashfun"},
+             "currentListingPriceBreakdown": {"anchorSettlement": 400}},
+            {"sourceType": "INCENTIVE", "styleId": 48506125, "recommendedSettlementAmount": 391.53, "bagConfigId": 824613,
+             "optInStatus": True, "styleMeta": {"brandName": "Chemistry"},
+             "currentListingPriceBreakdown": {"tolerance": 0.5, "anchorSettlement": None}}]
     text = S.anchors_text(None, recs, "19170", datetime(2026, 10, 21, tzinfo=timezone.utc))
     lines = text.splitlines()
-    assert lines[0].startswith("# seller=19170 fetched=2026-10-21T00:00:00.000Z source=fetchRecommendationsFilter records=2 "
+    assert len(lines) == 2
+    assert lines[0].startswith("# seller=19170 fetched=2026-10-21T00:00:00.000Z source=fetchRecommendationsFilter records=3 "
                                "anchors=1 tp_records=0 tp_commission_pct=0 tp_fixed_fee=3 tp_probe_style=default")
     assert lines[1] == ("type=incentive|style=19678618|brand=Fashfun|settlement=502|tolerance=0.5|optin=1|"
                         "updated=2026-10-20T18:10:12.000+05:30")

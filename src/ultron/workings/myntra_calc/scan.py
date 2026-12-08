@@ -75,10 +75,18 @@ def _breakdown(res: dict) -> dict:
 
 # ---------------------------------------------------------------- 1. incentive anchors + TP events
 
+def anchor_of(x: dict):
+    """The incentive anchor settlement the portal applies to the style's listing, None when it has none."""
+    return (x.get("currentListingPriceBreakdown") or {}).get("anchorSettlement")
+
+
 def anchors_text(pricing: Pricing, recs: list[dict], seller: str, now: datetime) -> str:
+    # The anchor the portal applies is the listing's own anchorSettlement; recommendedSettlementAmount is only the
+    # price Myntra suggests (8 Dec 2026, checked on every account: a style whose listing has no anchorSettlement gets
+    # the incentive rates at every price, e.g. all of EXIM's bag recommendations).
     anchors: dict = {}
     for x in recs:
-        if x.get("sourceType") != "INCENTIVE" or x.get("recommendedSettlementAmount") is None:
+        if x.get("sourceType") != "INCENTIVE" or anchor_of(x) is None:
             continue
         old = anchors.get(x.get("styleId"))
         if old and str(old.get("updatedOn")) > str(x.get("updatedOn")):
@@ -113,7 +121,7 @@ def anchors_text(pricing: Pricing, recs: list[dict], seller: str, now: datetime)
         tol = (x.get("currentListingPriceBreakdown") or {}).get("tolerance")
         lines.append("|".join(["type=incentive", f"style={js(x['styleId'])}",
                                f"brand={(x.get('styleMeta') or {}).get('brandName') or ''}",
-                               f"settlement={js(x['recommendedSettlementAmount'])}",
+                               f"settlement={js(anchor_of(x))}",
                                f"tolerance={js(0.5 if tol is None else tol)}", f"optin={1 if x.get('optInStatus') else 0}",
                                f"updated={x.get('updatedOn') or ''}"]))
     for x in sorted(tp_recs, key=lambda x: x["styleId"]):
@@ -281,7 +289,11 @@ def portal_data(pricing: Pricing, seller: str, rows: list[dict], recs: list[dict
                     lines.append(line(r, None))
                 continue
             try:
-                d = s.scan(r)
+                try:
+                    d = s.scan(r)
+                except Exception as exc:  # noqa: BLE001 - a passing refusal (EXIM 8 Dec 2026: Chemistry Dresses left
+                    log.warning("%s | %s: %s, asked again", r["brand"], r["category"], exc)    # with no GT): once more
+                    d = s.scan(r)
                 with lock:
                     lines.append(line(r, d))
                     if d["check"] is not None:
