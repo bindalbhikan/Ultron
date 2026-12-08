@@ -4,7 +4,7 @@ TP events, incentive anchors, the rate card by date (Commission, Fixed Fee with 
 the logistics rate card PDF.
 
 Drive AGENT WORK/MYNTRA/CALCULATOR/HISTORY/MYNTRA RATE HISTORY <MON-YY>.xlsx; the PDFs in HISTORY/PDF. A row is kept
-once (every column but the dates the same) with First Seen / Last Seen: the days it was on the portal. Past events
+once (every column but the dates the same) with From Date / Till Date: the days it was on the portal. Past events
 leave the portal's Recommendations, so only these daily copies keep them. Read from the same files V2 reads
 (portal_anchors_*.txt, the rate card export), so the history is what the calculator used.
 """
@@ -19,7 +19,8 @@ import polars as pl
 log = logging.getLogger("bindal.myntra_calc.history")
 
 FOLDER = ("MYNTRA", "CALCULATOR", "HISTORY")
-SEEN = ["First Seen", "Last Seen"]
+SEEN = ["From Date", "Till Date"]     # owner, 8 Dec 2026: one row per rate, from date to till date
+OLD_SEEN = {"First Seen": "From Date", "Last Seen": "Till Date"}   # the files saved before
 TP = ["Seller ID", "Style ID", "Brand", "Event From", "Event To", "Cohort", "Opt-in", "TP Settlement",
       "TP Comm % (incl GST)", "TP Fixed Fee (incl GST)"]
 ANCHOR = ["Seller ID", "Style ID", "Brand", "Anchor Settlement", "Tolerance %", "Opt-in", "Updated On"]
@@ -38,7 +39,7 @@ def file_name(day: date) -> str:
 def _frame(rows: list[dict], cols: list[str], day: date) -> pl.DataFrame:
     data = {c: [("" if r.get(c) is None else str(r.get(c))) for r in rows] for c in cols}
     df = pl.DataFrame(data, schema={c: pl.Utf8 for c in cols})
-    return df.with_columns(pl.lit(day.isoformat()).alias("First Seen"), pl.lit(day.isoformat()).alias("Last Seen"))
+    return df.with_columns(pl.lit(day.isoformat()).alias(SEEN[0]), pl.lit(day.isoformat()).alias(SEEN[1]))
 
 
 def from_anchors(seller: str, path: Path, day: date) -> dict[str, pl.DataFrame]:
@@ -91,12 +92,12 @@ def _text(v) -> str:
 
 
 def merge(old: pl.DataFrame | None, new: pl.DataFrame) -> pl.DataFrame:
-    """One row per distinct record: First Seen the earliest day, Last Seen the latest."""
+    """One row per distinct record: From Date the earliest day, Till Date the latest."""
     df = pl.concat([old, new], how="diagonal_relaxed") if old is not None and old.height else new
     key = [c for c in df.columns if c not in SEEN]
     df = df.with_columns([pl.col(c).fill_null("") for c in key])
     return (df.group_by(key, maintain_order=True)
-              .agg(pl.col("First Seen").min(), pl.col("Last Seen").max())
+              .agg(pl.col(SEEN[0]).min(), pl.col(SEEN[1]).max())
               .sort([c for c in ("Seller ID", "Style ID", "Brand", "Article Type") if c in key]))
 
 
@@ -108,7 +109,7 @@ def read(path: Path | None) -> dict[str, pl.DataFrame]:
     for name in wb.sheet_names:
         rows = wb.get_sheet_by_name(name).to_python()
         if rows:
-            head = [str(h) for h in rows[0]]
+            head = [OLD_SEEN.get(str(h), str(h)) for h in rows[0]]
             out[name] = pl.DataFrame([[_text(v) for v in r] for r in rows[1:]], schema={h: pl.Utf8 for h in head},
                                      orient="row")
     return out

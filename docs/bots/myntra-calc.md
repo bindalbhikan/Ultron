@@ -47,7 +47,7 @@ it read into Drive AGENT WORK > MYNTRA > CALCULATOR > HISTORY > `MYNTRA RATE HIS
 for every account (Seller ID column), for the CTA / incentive claim working. Sheets: TP EVENTS (style, event from / to,
 cohort, opt-in, TP settlement, TP comm % and fixed fee incl GST), INCENTIVE ANCHORS, COMMISSION, FIXED FEE (with
 Incentive Value), SELLER MARKETING (the rate card by date, as the portal's Rate Card Search download), RATE CARD PDFS;
-the PDFs themselves in HISTORY/PDF. A record is one row with First Seen / Last Seen (the days it was on the portal):
+the PDFs themselves in HISTORY/PDF. A record is one row with From Date / Till Date (the days it was on the portal; same rates are never repeated):
 past TP events leave Recommendations, so these copies are their only record. Back-filled 8 Dec 2026 from the owner's
 V2 files (anchors of 4/5/14/21 Oct, rate card exports of 29/30 Sep, the 10 Sep rate card PDF); TP events before
 4 Oct 2026 are not on record.
