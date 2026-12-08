@@ -66,7 +66,7 @@ where = ["src"]
 # docs/libraries/01-ruff.md: lint gate for bugs only (style is left alone); run: python -m ruff check
 line-length = 130
 target-version = "py312"
-extend-exclude = ["scripts/legacy", "netcap", "output", ".claude"]
+extend-exclude = ["scripts/legacy", "netcap", "output", ".claude", "src/ultron/workings/myntra_calc/v2"]  # v2: the owner's calculator code, as is
 
 [tool.ruff.lint]
 select = ["F", "E9", "B"]

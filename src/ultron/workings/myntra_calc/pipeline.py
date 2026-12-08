@@ -1,24 +1,35 @@
-"""Myntra calculator: one TP / SP workbook per Myntra account, rebuilt every day at 2 AM (docs/bots/myntra-calc.md).
+"""Myntra calculator: the owner's PRICING/MYNTRA CAL V2 tool, run as is for every Myntra account at 2 AM daily
+(docs/bots/myntra-calc.md). Owner, 8 Dec 2026: "same to same", no other result; nothing given by hand.
 
-The owner's tool (PRICING/MYNTRA CAL V2) needed its inputs by hand; here everything is read fresh, read only:
-  portal (portals/myntra_pricing.py)   the account's style list, recommendations (incentive anchors, TP events), the rate
-                                       card terms per brand / article type, GT per level, the logistics rate card PDF
-  MasterSheet (core/master_sheet.py)   MASTER STYLE CODE (the SKU column) of each style id
-  the owner's cost sheet (COST_SHEET_ID)  FINAL COST of each MASTER STYLE CODE (else the MasterSheet's COST)
-  the last workbook on Drive           the owner's own columns (TP typed by hand, Return %, REMARK, 999 PRICE SET, LIQ TP)
-
+The owner's code (v2/: update_calculator.py, build_gt_report.py, verify_calculator.py, myntra_common.py) runs unchanged
+on an account folder laid out as V2's accounts/<seller id>/; this file only fills that folder, the way the owner did by
+hand and with his Chrome scanner, and puts the results on Drive:
+  config.json                           V2's account config (v2/account_config.json) with the seller id
+  input/styles_<seller>.csv             one live style per Brand x Category (portal style list + the calculator's rows)
+  input/myntra_commission_<seller>_*.xlsx  the Rate Card Search export of those Brand x Categories (scan.export)
+  input/Rate card <name>.pdf            the logistics rate card in force (portal Charges and Policies)
+  portal_data/portal_slabs|anchors|check  the owner's scanner, on the bot's portal session (scan.py)
+  output/MAIN SELLER ID <seller>.xlsx   the last calculator from Drive (V2's template the first time)
+Before V2 runs, its TP TO SP table gets a row for every live style of the account's brands it does not have yet (V2
+itself only adds rows to an empty calculator), and TP = COST x 1.22 (the owner's cost sheet, COST_SHEET_ID; else the
+MasterSheet's COST), NA without a cost (owner, 8 Dec 2026). SKU = the MasterSheet's MASTER STYLE CODE.
 Brands: Fashfun, Murcia, DressBerry, all about you; EXIM every brand.
-TP of a style: the one the owner typed (a TP that is not the last run's OG TP), else COST x MARKUP (OG TP).
-Every Brand-Category is checked against the portal's own settlement calculator; a difference is named on the Summary.
-An account that fails (no session, a portal error) is left out and named; its Drive workbook stays as it was.
+Every day's TP events, anchors, rate card and PDF also go into the month's rate history (history.py).
+An account that fails is named; its Drive files stay as they were.
 """
 from __future__ import annotations
 
 import argparse
 import io
+import json
 import logging
-from collections import Counter, defaultdict
-from datetime import date, datetime
+import os
+import re
+import shutil
+import subprocess
+import sys
+from collections import Counter
+from datetime import date
 from pathlib import Path
 
 import polars as pl
@@ -28,32 +39,19 @@ from ..core.app import run_bot
 from ..core.config import output_dir, required
 from ..portals.myntra import ACCOUNTS
 from ..portals.myntra_pricing import Pricing, Refused
-from . import model as M
-from . import workbook as W
+from . import history, scan
 
 log = logging.getLogger("bindal.myntra_calc")
 
-FOLDER = ("MYNTRA", "CALCULATOR")       # Drive AGENT WORK/MYNTRA/CALCULATOR
-MARKUP = 1.22                           # OG TP = COST x 1.22 (the owner's calculator, MAIN, Oct 2026)
-ROYALTY = 0.01                          # Myntra's own brands (brandType INTERNAL) pay 1 % royalty; seller brands none
+FOLDER = ("MYNTRA", "CALCULATOR")       # Drive AGENT WORK/MYNTRA/CALCULATOR: the calculators + GT reports
+TEMPLATE = "Myntra Pricing Calculator TEMPLATE.xlsx"    # V2's base template, in FOLDER/TEMPLATE (a new account)
+V2 = Path(__file__).with_name("v2")
+MARKUP = 1.22                           # TP = COST x 1.22 (owner, 8 Dec 2026; the owner's MAIN TPs are the same)
+NA = "NA"                               # TP of a style without a cost
 BRANDS = ("Fashfun", "Murcia", "DressBerry", "all about you")    # the owner's brands, 8 Dec 2026 (case does not count)
 ALL_BRANDS = ("EXIM",)                  # accounts whose every brand is priced
-RETURNS = 0.30                          # Return % of a style the last workbook did not have, when it had none at all
-CHECK_LP = (199, 299, 399, 499, 599, 699, 799, 899, 999, 1199, 1499, 1999)      # List Prices checked per Brand-Category
-TRIES = 5                               # styles tried per brand / article type for the portal's style view
-
-
-def file_name(account: str) -> str:
-    return f"{account} SELLER ID {ACCOUNTS[account]}.xlsx"
-
-
-def when(text) -> datetime | None:
-    return datetime.fromisoformat(str(text)[:19]) if text else None
-
-
-def day(text) -> date | None:
-    d = date.fromisoformat(str(text)[:10]) if text else None
-    return None if d and d.year >= 2999 else d
+RETURNS = 0.30                          # Return % of a new row when the calculator has none yet
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def num(x) -> float | None:
@@ -63,44 +61,37 @@ def num(x) -> float | None:
         return None
 
 
+def config(seller: int) -> dict:
+    text = (V2 / "account_config.json").read_text(encoding="utf-8").replace("__SELLER_ID__", str(seller))
+    return json.loads(text)
+
+
+def calc_name(seller: int) -> str:
+    return config(seller)["calculator_output"].format(seller_id=seller)
+
+
+def gt_name(seller: int) -> str:
+    return config(seller)["gt_report_output"].format(seller_id=seller)
+
+
 # ---- inputs
 
-def style_list(data: bytes, today: date) -> pl.DataFrame:
-    """The portal's style list: STYLE ID, BRAND, ARTICLE TYPE, LIST PRICE (MRP less the discount running today)."""
+def style_list(data: bytes) -> pl.DataFrame:
+    """The portal's style list: STYLE ID, BRAND, ARTICLE TYPE, in the portal's order."""
     df = pl.read_csv(io.BytesIO(data), infer_schema=False, encoding="utf8-lossy")
-    need = {"STYLE ID", "BRAND NAME", "ARTICLE TYPE", "MRP"}
+    need = {"STYLE ID", "BRAND NAME", "ARTICLE TYPE"}
     if not need <= set(df.columns):
         raise RuntimeError(f"Myntra style list: columns {sorted(need - set(df.columns))} missing")
-    rows = []
-    for r in df.iter_rows(named=True):
-        sid, mrp = num(r["STYLE ID"]), num(r["MRP"])
-        if not sid:
-            continue
-        price = mrp
-        start, end = (_dmy(r.get(k)) for k in ("START DATE (DD/MM/YYYY)", "END DATE (DD/MM/YYYY)"))
-        running = (start is None or start <= today) and (end is None or today <= end)
-        off, pct = num(r.get("Rs. DISCOUNT")), num(r.get("DISCOUNT %"))
-        if mrp and running and off:
-            price = mrp - off
-        elif mrp and running and pct:
-            price = round(mrp * (1 - pct / 100))
-        rows.append({"STYLE ID": int(sid), "BRAND": (r["BRAND NAME"] or "").strip(),
-                     "ARTICLE TYPE": (r["ARTICLE TYPE"] or "").strip(), "LIST PRICE": price})
-    return pl.DataFrame(rows, schema={"STYLE ID": pl.Int64, "BRAND": pl.Utf8, "ARTICLE TYPE": pl.Utf8,
-                                      "LIST PRICE": pl.Float64}).unique("STYLE ID", keep="first", maintain_order=True)
-
-
-def _dmy(text) -> date | None:
-    try:
-        return datetime.strptime(str(text).strip(), "%d/%m/%Y").date() if text else None
-    except ValueError:
-        return None
+    rows = [{"STYLE ID": int(sid), "BRAND": (r["BRAND NAME"] or "").strip(), "ARTICLE TYPE": (r["ARTICLE TYPE"] or "").strip()}
+            for r in df.iter_rows(named=True) if (sid := num(r["STYLE ID"]))]
+    return pl.DataFrame(rows, schema={"STYLE ID": pl.Int64, "BRAND": pl.Utf8, "ARTICLE TYPE": pl.Utf8}).unique(
+        "STYLE ID", keep="first", maintain_order=True)
 
 
 def costs(dest: Path) -> tuple[dict[str, float] | None, str]:
     """MASTER STYLE CODE -> FINAL COST of the owner's merged cost sheet (AGENT WORK/COST SHEET MERGE WROKING/
-    final_single_sheet.xlsx, found by its Drive id COST_SHEET_ID; owner, 8 Dec 2026). (None, why) when it cannot be read:
-    the MasterSheet's COST column (filled from the same file at 1 AM) is used then, and the Summary says so."""
+    final_single_sheet.xlsx, Drive id COST_SHEET_ID; owner, 8 Dec 2026). (None, why) when it cannot be read: the
+    MasterSheet's COST column (filled from the same file at 1 AM) is used then."""
     from ..core.drive import DriveFile
     from ..master_sheet import cost_sheet
     try:
@@ -108,7 +99,7 @@ def costs(dest: Path) -> tuple[dict[str, float] | None, str]:
     except Exception as exc:  # noqa: BLE001 - the MasterSheet's copy of the same costs is the fallback
         log.warning("Cost sheet not read: %s", exc)
         return None, f"cost sheet not read ({str(exc)[:120]}): the MasterSheet's COST used"
-    return found, f"{len(found):,} SKUs, FINAL COST of the cost sheet" + (f"; {len(twice)} with two costs left blank" if twice else "")
+    return found, f"{len(found):,} SKUs with a cost" + (f"; {len(twice)} with two costs left out" if twice else "")
 
 
 def master(dest: Path) -> dict[int, tuple[str, float | None]]:
@@ -130,303 +121,237 @@ def master(dest: Path) -> dict[int, tuple[str, float | None]]:
     return {r["_id"]: (r["MASTER STYLE CODE"] or "", r["_cost"]) for r in df.iter_rows(named=True)}
 
 
-def previous(account: str, dest: Path) -> tuple[dict[int, dict], Path | None]:
-    """The last workbook's own columns by style id: TP, OG TP, Return %, the TYPED columns, SP TO TP's Remark."""
+def table_rows(path: Path) -> list[tuple[int, str, str]]:
+    """(style id, brand, category) of the calculator's TP TO SP rows."""
     from python_calamine import CalamineWorkbook
+    rows = CalamineWorkbook.from_path(str(path)).get_sheet_by_name("TP TO SP").to_python()
+    head = [str(h).strip().lower() for h in rows[0]]
+    i, b, c = head.index("style id"), head.index("brand"), head.index("category")
+    return [(int(sid), str(r[b]).strip(), str(r[c]).strip()) for r in rows[1:] if (sid := num(r[i]))]
 
+
+# ---- the calculator's rows (before V2 runs)
+
+def sync_rows(path: Path, live: list[tuple[int, str, str]], genders: dict, tp_of) -> dict:
+    """Add a TP TO SP row for each live (style id, brand, category) the table lacks (formulas and format copied down from
+    its last row, as V2's prefill_rows does), and set TP = tp_of(style id, SKU) on every row. Returns counts.
+    openpyxl here as in V2 itself (owner, 8 Dec 2026: the V2 tool as is)."""
+    from copy import copy
+
+    import openpyxl
+    from openpyxl.formula.translate import Translator
+    from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
+
+    wb = openpyxl.load_workbook(path)
+    ws = wb["TP TO SP"]
+    table = next(iter(ws.tables.values()))
+    first, last = table.ref.split(":")
+    c1, r1 = coordinate_from_string(first)
+    c2, r2 = coordinate_from_string(last)
+    ci1, ci2 = column_index_from_string(c1), column_index_from_string(c2)
+    col = {str(ws.cell(r1, c).value or "").strip().lower(): c for c in range(ci1, ci2 + 1)}
+    for need in ("style id", "brand", "category", "gender", "sku", "tp", "return %"):
+        if need not in col:
+            raise RuntimeError(f"{path.name}: TP TO SP has no {need!r} column")
+    have, empty, returns = set(), [], Counter()
+    for r in range(r1 + 1, r2 + 1):
+        sid = num(ws.cell(r, col["style id"]).value)
+        if sid:
+            have.add(int(sid))
+            if (x := num(ws.cell(r, col["return %"]).value)) is not None:
+                returns[x] += 1
+        else:
+            empty.append(r)
+    ret = returns.most_common(1)[0][0] if returns else RETURNS
+    new = [x for x in live if x[0] not in have]
+    src, end = r2, r2
+    for sid, brand, category in new:
+        if empty:
+            r = empty.pop(0)
+        else:
+            end += 1
+            r = end
+            for c in range(ci1, ci2 + 1):
+                s, d = ws.cell(src, c), ws.cell(r, c)
+                v = s.value
+                if isinstance(v, str) and v.startswith("="):
+                    v = Translator(v, origin=s.coordinate).translate_formula(d.coordinate)
+                d.value = v
+                if s.has_style:
+                    d._style = copy(s._style)
+            if ws.row_dimensions[src].height:
+                ws.row_dimensions[r].height = ws.row_dimensions[src].height
+        for k, v in (("style id", sid), ("brand", brand), ("category", category),
+                     ("gender", genders.get((brand, category)) or "Women"), ("sku", None), ("return %", ret)):
+            ws.cell(r, col[k], v)
+    if end != r2:
+        table.ref = f"{c1}{r1}:{c2}{end}"
+        if table.autoFilter is not None:
+            table.autoFilter.ref = table.ref
+    na = rows = 0
+    for r in range(r1 + 1, end + 1):
+        sid = num(ws.cell(r, col["style id"]).value)
+        if not sid:
+            continue
+        rows += 1
+        sku, tp = tp_of(int(sid), ws.cell(r, col["sku"]).value)
+        if sku:
+            ws.cell(r, col["sku"], sku)
+        ws.cell(r, col["tp"], tp)
+        na += tp == NA
+    wb.save(path)
+    return {"rows": rows, "new": len(new), "na": na}
+
+
+# ---- one account
+
+def fetch(account: str, root: Path, today: date, shared: dict, keep: dict) -> dict:
+    """Fill accounts/<seller>/ for V2 from the portal and Drive; the account's row counts."""
     from ..core.drive import agent_folder
-    folder = agent_folder(*FOLDER)
-    path = folder.cached(file_name(account), dest) if folder else None
-    if path is None:
-        return {}, None
-    wb, out = CalamineWorkbook.from_path(str(path)), {}
-    for sheet, keep in (("TP TO SP", ("TP", "OG TP", "Return %", *W.TYPED)), ("SP TO TP", ("Remark",))):
-        if sheet not in wb.sheet_names:
-            continue
-        rows = wb.get_sheet_by_name(sheet).to_python()
-        if not rows:
-            continue
-        head = [str(h) for h in rows[0]]
-        if "Style id " not in head:
-            continue
-        at = {k: head.index(k) for k in keep if k in head}
-        for r in rows[1:]:
-            sid = num(r[head.index("Style id ")])
-            if sid:
-                x = out.setdefault(int(sid), {})
-                x.update({k: r[i] for k, i in at.items() if r[i] not in ("", None)})
-    return out, path
-
-
-def return_fees(pricing: Pricing, today: date) -> tuple[str, M.ReturnFees]:
-    import pypdfium2 as pdfium
-    name, pdf = pricing.logistics_rate_card(today)
-    doc = pdfium.PdfDocument(pdf)
-    text = "\n".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
-    return name, M.ReturnFees.read(text)
-
-
-# ---- the account
-
-def card_of(brand: str, category: str, view: dict, terms: dict, gt: M.Steps, fees: M.ReturnFees) -> M.Card:
-    com, fee, mkt = terms.get("commission"), terms.get("fixedfee"), terms.get("sellermarketing")
-    if not com or not fee:
-        raise LookupError("no " + " / ".join(k for k, t in (("commission", com), ("fixed fee", fee)) if not t) + " term")
-    slabs = sorted(fee.get("fixedFee") or [], key=lambda s: s["start"])
-    level = int(view.get("articleLevel") or 0)
-    name, ret = fees.of(level)
-    term = {n: (day(t.get("startedOn")), day(t.get("endedOn"))) for n, t in
-            (("Commission", com), ("Fixed fee", fee), ("Seller marketing", mkt)) if t}
-    return M.Card(
-        brand=brand, category=category, gender=str(view.get("gender") or "").title(), level=level,
-        commission=[(float(s["lowerLimit"]), float(s["commission"]) / 100 / M.GST)
-                    for s in sorted(com.get("commissionSlab") or [], key=lambda s: s["lowerLimit"])],
-        # a fee slab "start 250" is charged above 250 (the portal's scan: 250 -> lower slab, 251 -> this one)
-        fee=[(float(s["start"]) + (1 if s["start"] else 0), float(s["value"])) for s in slabs],
-        incentive=[(float(s["start"]) + (1 if s["start"] else 0), float(s.get("incentiveValue") or 0)) for s in slabs],
-        gt=gt, royalty=ROYALTY if (mkt or {}).get("brandType") == "INTERNAL" else 0.0,
-        marketing=float((mkt or {}).get("contributionPercentage") or 0) / 100, return_fee=ret, level_name=name,
-        terms=term, marketing_basis=str((mkt or {}).get("contributionBasis") or ""))
-
-
-def check(pricing: Pricing, card: M.Card, view: dict) -> tuple[int, int, str]:
-    """(prices checked, equal within Rs 1, the first difference) of the plain rate card against the portal's calculator."""
-    def one(lp):
-        try:
-            return lp, float(pricing.settlement_at(view, lp)["settlementAmount"])
-        except Exception as exc:  # noqa: BLE001 - a price the portal does not quote is not checked
-            log.info("%s at %s not quoted: %s", card.key, lp, exc)
-            return lp, None
-    got = [(lp, s) for lp, s in pricing.each(one, CHECK_LP) if s is not None]
-    style, first, ok = M.Style(card), "", 0
-    for lp, portal in got:
-        mine = M.settlement(style, lp)
-        if abs(mine - portal) <= 1:
-            ok += 1
-        elif not first:
-            first = f"at List Price {lp}: calculator {mine:.2f}, portal {portal:.2f}"
-    return len(got), ok, first
-
-
-def live_quotes(pricing: Pricing, views: dict, rows: list[W.Row], events: dict) -> int:
-    """Settlement on Myntra: the portal's live quote of each style with an anchor or a TP event, at its List Price now
-    (the recommendations' own current settlement can be days old). Where the quote and the anchor disagree on the fee
-    incentive (8 Dec 2026: anchors re-issued that night were not all in force yet), the quote wins: incentive paid
-    above Max List Price -> no cap; not paid below it -> Max List Price = List Price - 1. Returns (dropped, lowered)."""
-    asked = [r for r in rows if r.price and (r.style.anchor or events.get(r.style_id))]
-
-    def one(row: W.Row):
-        card = row.style.card
-        try:
-            return row, pricing.settlement_at(views[(card.brand, card.category)], row.price, row.style_id)
-        except Exception as exc:  # noqa: BLE001 - a style the portal does not quote has no live settlement
-            log.info("style %s not quoted at %s: %s", row.style_id, row.price, exc)
-            return row, None
-    loose = lowered = 0
-    for row, q in pricing.each(one, asked):
-        if q is None:
-            continue
-        row.portal = float(q["settlementAmount"])
-        a, card, lp = row.style.anchor, row.style.card, row.price
-        kind = M.rates(row.style, lp)[0]
-        if not a or not a.max_lp or kind == "TP" or M.at(card.incentive, M.sell_price(card, lp)) <= 0:
-            continue
-        paid = float(q.get("incentiveFixedCost") or 0) > 0
-        if paid and kind != "INCENTIVE":
-            a.enforced, a.cap = False, "No (portal)"
-            loose += 1
-        elif kind == "INCENTIVE" and not paid:          # List Prices on Myntra are whole rupees
-            a.max_lp = lp - 1
-            a.max_sell = round(a.max_lp - M.at(card.gt, a.max_lp), 2)
-            a.cap = "Yes (portal)"
-            lowered += 1
-    log.info("live quotes: %d styles; anchors not enforced %d, cap lowered %d", len(asked), loose, lowered)
-    return loose, lowered
-
-
-def build(account: str, today: date, fees_cache: dict, ms_rows: dict, cost: tuple, dest: Path) -> tuple[W.Book, dict]:
     seller = ACCOUNTS[account]
+    home = root / "accounts" / str(seller)
+    for sub in ("input", "portal_data", "output"):
+        (home / sub).mkdir(parents=True, exist_ok=True)
+    (home / "config.json").write_text(json.dumps(config(seller), indent=2), encoding="utf-8")
+
+    folder = agent_folder(*FOLDER)
+    calc = home / "output" / calc_name(seller)
+    got = folder.cached(calc.name, root.parent / "cache") if folder else None
+    if got:
+        shutil.copyfile(got, calc)
+    else:
+        tpl = agent_folder(*FOLDER, "TEMPLATE")
+        tpl = tpl.cached(TEMPLATE, root.parent / "cache") if tpl else None
+        if not tpl:
+            raise RuntimeError(f"no calculator on Drive and no {TEMPLATE} in AGENT WORK/{'/'.join(FOLDER)}/TEMPLATE")
+        shutil.copyfile(tpl, calc)
+    rows = table_rows(calc)
+
     portal = clients.myntra(account)
-    pricing = Pricing(portal, seller)
     try:
-        every = style_list(portal.style_list(), today)
-        styles = every if account in ALL_BRANDS else every.filter(
-            pl.col("BRAND").str.strip_chars().str.to_lowercase().is_in([b.lower() for b in BRANDS]))
-        other = sorted(set(every["BRAND"]) - set(styles["BRAND"]))
+        pricing = Pricing(portal, seller)
+        every = style_list(portal.style_list())
+        mine = account in ALL_BRANDS
+        ours = {b.lower() for b in BRANDS}
+        styles = every if mine else every.filter(pl.col("BRAND").str.to_lowercase().is_in(list(ours)))
         try:
-            recs, no_recs = pricing.recommendations(), ""
+            recs, note = pricing.recommendations(), ""
         except Refused as exc:      # FMCC's login, 8 Dec 2026: "PartnerType or userId is null or invalid"
-            recs, no_recs = [], f"Pricing > Recommendations refused for this login ({exc})"
-            log.warning("%s: %s: built without incentive anchors / TP events", account, no_recs)
-        if "fees" not in fees_cache:
-            fees_cache["fees"] = return_fees(pricing, today)
-        rate_card_name, fees = fees_cache["fees"]
-
-        # one style view per brand / article type: its codes, gender and level
-        combos: dict[tuple[str, str], list[int]] = defaultdict(list)
-        for r in styles.iter_rows(named=True):
-            combos[(r["BRAND"], r["ARTICLE TYPE"])].append(r["STYLE ID"])
-
-        def view_of(item):
-            key, ids = item
-            for sid in ids[:TRIES]:
-                v = pricing.style(sid)
-                if v and v.get("brand") and v.get("article"):
-                    return key, v
-            return key, None
-        views = {k: v for k, v in pricing.each(view_of, list(combos.items())) if v}
-        missing = {f"{b} {c}": "the portal knows none of its styles" for (b, c) in combos if (b, c) not in views}
-
-        keys = list(views)
-        terms = pricing.rate_card([(views[k]["brand"], views[k]["article"], views[k]["gender"]) for k in keys], today)
-        levels = {str(v.get("articleLevel")): v for v in views.values()}
-        gts = dict(zip(levels, pricing.each(lambda v: pricing.gt_slabs(v), list(levels.values()))))
-
-        cards: dict[tuple[str, str], M.Card] = {}
-        for k, t in zip(keys, terms):
-            try:
-                cards[k] = card_of(k[0], k[1], views[k], t, gts[str(views[k].get("articleLevel"))], fees)
-            except LookupError as exc:
-                missing[f"{k[0]} {k[1]}"] = str(exc)
-        checks = {k: check(pricing, c, views[k]) for k, c in cards.items()}
-        log.info("%s: %d styles, %d recommendations, %d Brand-Categories", account, styles.height, len(recs), len(cards))
+            recs, note = [], f"Pricing > Recommendations refused for this login ({exc}): no incentive anchors / TP events"
+            log.warning("%s: %s", account, note)
+        live = [(r["STYLE ID"], r["BRAND"], r["ARTICLE TYPE"]) for r in styles.iter_rows(named=True)]
+        # one style per Brand x Category, as the owner's styles file: a live one first, else a row of the calculator
+        pick: dict[tuple[str, str], int] = {}
+        for sid, b, c in live + [x for x in rows if mine or x[1].lower() in ours]:
+            pick.setdefault((b, c), sid)
+        scan_rows = [{"brand": b, "category": c, "styleId": sid} for (b, c), sid in sorted(pick.items())]
+        lines = ["BRAND NAME,ARTICLE TYPE,STYLE ID"] + [f'"{r["brand"]}","{r["category"]}",{r["styleId"]}' for r in scan_rows]
+        (home / "input" / f"styles_{seller}.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        found = scan.portal_data(pricing, str(seller), scan_rows, recs, home / "portal_data")
+        terms = scan.export(home / "input" / f"myntra_commission_{seller}_{today}_to_{today}.xlsx", pricing,
+                            found["views"], today)
+        if "pdf" not in shared:
+            name, pdf = pricing.logistics_rate_card(today)
+            shared["pdf"] = (re.sub(r'[\\/:*?"<>|]+', " ", name).strip(), pdf)
+        name, pdf = shared["pdf"]
+        (home / "input" / f"Rate card {name}.pdf").write_bytes(pdf)
     finally:
         clients.myntra_done(portal, account)
 
-    # recommendations: the latest incentive anchor of each style, every TP event not yet ended
-    # the portal can hold two records of one TP event (same style, start, TP settlement and cohort, the end or the fees
-    # differing): the latest one is the one it uses (MAIN 33162868, 8 Dec 2026)
-    anchors: dict[int, M.Anchor] = {}
-    windows: dict[tuple, M.Event] = {}
-    current: dict[int, dict] = {}
-    for x in sorted(recs, key=lambda x: (str(x.get("updatedOn") or ""), x.get("id") or 0)):
-        sid = int(x.get("styleId") or 0)
-        if x.get("currentSellingPrice") is not None:
-            current[sid] = x
-        if x.get("recommendedSettlementAmount") is None:
-            continue
-        if x.get("sourceType") == "INCENTIVE":
-            tol = (x.get("currentListingPriceBreakdown") or {}).get("tolerance")
-            anchors[sid] = M.Anchor(sid, float(x["recommendedSettlementAmount"]), float(0.5 if tol is None else tol),
-                                    bool(x.get("optInStatus")), str(x.get("updatedOn") or "")[:10])
-        elif x.get("sourceType") == "TP" and x.get("rateCardValidityStart"):
-            end = when(x.get("rateCardValidityEnd"))
-            if end and end.date() < today:
-                continue
-            split = x.get("recommendedPriceBreakdownByType") or {}
-            b = split.get("PPMP") or next(iter(split.values()), {}) or {}
-            e = M.Event(sid, float(x["recommendedSettlementAmount"]), when(x["rateCardValidityStart"]),
-                        end or datetime(9999, 12, 31), str(x.get("tpTypeLabel") or x.get("tpType") or ""),
-                        bool(x.get("optInStatus")), float(b.get("commissionPercentage") or 0) / 100,
-                        float(b.get("fixedFee") or 0))
-            windows[(sid, e.start, e.settlement, e.cohort)] = e
-    events: dict[int, list[M.Event]] = defaultdict(list)
-    for e in windows.values():
-        events[e.style].append(e)
+    genders = {k: scan.title(v.get("gender")) for k, v in found["views"].items()}
+    ms_rows, sheet = keep["master"], keep["cost"][0]
 
-    old, old_path = previous(account, dest)
-    kept = [num(x.get("Return %")) for x in old.values() if num(x.get("Return %")) is not None]
-    default_returns = Counter(kept).most_common(1)[0][0] if kept else RETURNS
-    cost_sheet, cost_note = cost
-    rows: list[W.Row] = []
-    for r in styles.iter_rows(named=True):
-        sid, card = r["STYLE ID"], cards.get((r["BRAND"], r["ARTICLE TYPE"]))
-        if card is None:
-            continue
-        card.styles += 1
-        sku, cost = ms_rows.get(sid, ("", None))
-        if cost_sheet is not None:
-            cost = cost_sheet.get(sku.upper()) if sku else None
-        cost_tp = round(cost * MARKUP, 2) if cost else None
-        was = old.get(sid, {})
-        typed_tp, was_og = num(was.get("TP")), num(was.get("OG TP"))
-        own = typed_tp is not None and (was_og is None or abs(typed_tp - was_og) > 0.005)
-        tp = typed_tp if own or cost_tp is None else cost_tp
-        now = current.get(sid) or {}
-        price = r["LIST PRICE"] or num(now.get("currentSellingPrice"))
-        bd = now.get("currentListingPriceBreakdown") or {}
-        sell = (num(bd.get("sellingPrice")) or 0) - (num(bd.get("gtaFee")) or 0)
-        collection = round((num(bd.get("collectionCostAmount")) or 0) / M.GST / sell, 4) if sell > 0 else 0.0
-        style = M.Style(card, anchors.get(sid), M.event_on(events.get(sid, []), today), collection)
-        returns = num(was.get("Return %"))
-        rows.append(W.Row(sid, style, sku=sku, cost=cost, tp=tp, cost_tp=cost_tp,
-                          returns=default_returns if returns is None else returns, price=price,
-                          typed={k: was[k] for k in (*W.TYPED, "Remark") if k in was}))
+    def tp_of(sid: int, sku):
+        code, ms_cost = ms_rows.get(sid, ("", None))
+        code = code or (str(sku).strip() if sku else "")
+        cost = sheet.get(code) if sheet is not None else ms_cost
+        return code, round(cost * MARKUP, 2) if cost else NA
+    counts = sync_rows(calc, live, genders, tp_of)
+    return {**counts, "styles": len(live), "keys": len(scan_rows), "terms": terms, "errors": found["errors"], "note": note}
 
-    grid = M.Grid.of(list(cards.values()))
-    for row in rows:
-        M.set_anchor(row.style, grid)
-    loose, lowered = live_quotes(pricing, views, rows, events)
-    clients.myntra_done(portal, account)
-    live = {r.style_id for r in rows}
-    checked = sum(n for n, _, _ in checks.values())
-    equal = sum(ok for _, ok, _ in checks.values())
-    for k, (n, ok, first) in checks.items():
-        if ok < n:
-            cards[k].note = f"differs from the portal {first}"
-    no_cost = sum(1 for r in rows if r.cost is None)
-    book = W.Book(account=account, seller=seller, built=datetime.now(), rows=rows, cards=list(cards.values()),
-                  events=sorted((e for sid in live for e in events.get(sid, [])), key=lambda e: (e.style, e.start)),
-                  anchors=[anchors[s] for s in sorted(live & anchors.keys())], return_table=fees.table(),
-                  returns=default_returns, markup=MARKUP)
-    book.notes = [
-        ("Built", f"{book.built:%d %b %Y %H:%M}"),
-        ("Styles (portal style list)", f"{len(rows):,} of {every.height:,}"),
-        ("Brands", "every brand" if account in ALL_BRANDS else ", ".join(BRANDS)
-         + (f" (left out: {', '.join(other)})" if other else "")),
-        ("COST", cost_note),
-        ("Brand-Categories", len(cards)),
-        ("Checked against the portal", f"{equal:,} of {checked:,} prices equal within Rs 1"),
-        ("TP", f"typed by hand where it differs from OG TP, else COST x {MARKUP:g} (OG TP)"),
-        ("Styles without COST (SKU not in the cost sheet)", no_cost),
-        ("Return % of new styles", default_returns),
-        ("Return fee", rate_card_name),
-        ("Anchors corrected by the portal's live quote", f"{loose:,} not enforced yet (Cap in force No (portal)), "
-                                                         f"{lowered:,} cap lowered (Yes (portal))"),
-        ("Settlement on Myntra", "the portal's live quote of each style with an anchor or a TP event, at its List Price"),
-        ("Incentive anchors / TP events", f"{len(book.anchors):,} / {len(book.events):,}" if not no_recs else
-         f"NOT IN THIS WORKBOOK: {no_recs}; prices are the plain rate card with the incentive"),
-        ("Last workbook", "kept the owner's columns" if old_path else "none on Drive: first build"),
-        *(("Left out: " + k, v) for k, v in sorted(missing.items())),
-    ]
-    stats = {"styles": len(rows), "cards": len(cards), "checked": checked, "equal": equal, "missing": missing,
-             "no_cost": no_cost, "no_tp": sum(1 for r in rows if not r.tp), "no_recs": no_recs}
-    return book, stats
+
+def keep_history(months: dict, home: Path, seller: str, today: date) -> None:
+    """Today's TP events, anchors, rate card and PDF name of one account into the month's rate history."""
+    for path in sorted((home / "portal_data").glob("portal_anchors_*.txt")):
+        history.add(months, today, history.from_anchors(seller, path, today))
+    for path in sorted((home / "input").glob("myntra_commission_*.xlsx")):
+        history.add(months, today, history.from_export(seller, path, today))
+    for path in sorted((home / "input").glob("Rate card *.pdf")):
+        history.add(months, today, history.from_pdf(path.name[len("Rate card "):], today))
+
+
+def v2(script: str, home: Path) -> subprocess.CompletedProcess:
+    """One of the owner's scripts on the account folder, as run.bat runs it; the day is India's (GitHub's clock is UTC)."""
+    env = {**os.environ, "TZ": "Asia/Kolkata", "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"}
+    got = subprocess.run([sys.executable, str(V2 / script), str(home)], capture_output=True, text=True, env=env,
+                         encoding="utf-8", errors="replace", timeout=1800)
+    log.info("%s %s:\n%s%s", script, home.name, got.stdout[-4000:], got.stderr[-4000:])
+    return got
 
 
 def upload(path: Path) -> str:
     from ..core.drive import DriveFile, agent_folder
-    folder = agent_folder(*FOLDER, create=True)
-    return DriveFile(folder.put(path, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")).url
+    return DriveFile(agent_folder(*FOLDER, create=True).put(path, XLSX)).url
 
 
 def run(args) -> int:
     today = date.today()
     out = output_dir("myntra-calc")
+    root = out / "work"
+    shutil.rmtree(root, ignore_errors=True)
     accounts = [a.strip().upper() for a in args.accounts.split(",")] if args.accounts else list(ACCOUNTS)
     unknown = [a for a in accounts if a not in ACCOUNTS]
     if unknown:
         raise ValueError(f"unknown Myntra account {', '.join(unknown)} (known: {', '.join(ACCOUNTS)})")
-    ms_rows = master(out / "cache")
-    cost = costs(out / "cache")
-    fees_cache: dict = {}
-    lines, failed = [f"🧮 <b>Myntra calculator · {today:%d %b}</b>"], []
+    keep = {"master": master(out / "cache"), "cost": costs(out / "cache")}
+    lines, failed, shared, got, months = [f"🧮 <b>Myntra calculator · {today:%d %b}</b>"], [], {}, {}, {}
+    # every account's portal data first: V2 reads the other accounts' rate card exports too (royalty brands)
     for account in accounts:
         try:
-            book, st = build(account, today, fees_cache, ms_rows, cost, out / "cache" / account)
-            path = W.write(out / file_name(account), book)
-            link = "" if args.no_upload else upload(path)
-            name = f'<a href="{link}">{account}</a>' if link else account
-            lines.append(f"{name}: {st['styles']:,} styles, {st['cards']} Brand-Categories; portal check "
-                         f"{st['equal']:,}/{st['checked']:,} equal" + (f"; {st['no_tp']:,} without TP (no COST)" if st["no_tp"] else ""))
-            if st["no_recs"]:
-                lines.append(f"  ⚠️ {telegram.esc(st['no_recs'])}: incentive anchors / TP events not applied")
-            if st["missing"]:
-                lines.append("  Left out: " + telegram.esc(", ".join(sorted(st["missing"]))))
-        except Exception as exc:  # noqa: BLE001 - one account's failure leaves the others' workbooks
+            got[account] = fetch(account, root, today, shared, keep)
+            keep_history(months, root / "accounts" / str(ACCOUNTS[account]), str(ACCOUNTS[account]), today)
+        except Exception as exc:  # noqa: BLE001 - one account's failure leaves the others
             log.exception("%s failed", account)
             failed.append(account)
-            lines.append(f"❌ {account}: {telegram.esc(str(exc)[:300])} (its Drive workbook is unchanged)")
+            lines.append(f"❌ {account}: {telegram.esc(str(exc)[:300])} (its Drive files are unchanged)")
+    for account, st in got.items():
+        seller = ACCOUNTS[account]
+        home = root / "accounts" / str(seller)
+        try:
+            for script in ("update_calculator.py", "build_gt_report.py"):
+                res = v2(script, home)
+                if res.returncode:
+                    raise RuntimeError(f"{script}: {((res.stderr or res.stdout).strip().splitlines() or ['failed'])[-1][:300]}")
+            check = v2("verify_calculator.py", home)
+            verdict = (check.stdout.strip().splitlines() or ["-"])[-1][:200]
+            files = [home / "output" / calc_name(seller), home / "output" / gt_name(seller)]
+            for f in files:
+                shutil.copyfile(f, out / f.name)
+            links = [] if args.no_upload else [upload(f) for f in files]
+            name = f'<a href="{links[0]}">{account}</a>' if links else account
+            gt = f' · <a href="{links[1]}">GT report</a>' if links else ""
+            lines.append(f"{name}{gt}: {st['rows']:,} styles ({st['new']:,} new), {st['keys']} Brand-Categories, "
+                         f"TP NA (no cost) {st['na']:,}")
+            lines.append(f"  Portal check: {telegram.esc(verdict)}" + ("" if check.returncode == 0 else " ⚠️"))
+            if st["note"]:
+                lines.append(f"  ⚠️ {telegram.esc(st['note'])}")
+            if st["errors"]:
+                lines.append("  Scan errors: " + telegram.esc("; ".join(st["errors"])[:400]))
+        except Exception as exc:  # noqa: BLE001
+            log.exception("%s failed", account)
+            failed.append(account)
+            lines.append(f"❌ {account}: {telegram.esc(str(exc)[:300])} (its Drive files are unchanged)")
+    if months:
+        try:
+            pdfs = {f"{shared['pdf'][0]}.pdf": shared["pdf"][1]} if "pdf" in shared else {}
+            links = history.save(months, out, pdfs, not args.no_upload)
+            name = history.file_name(today)
+            lines.append(f'Rate history: <a href="{links[0]}">{name}</a>' if not args.no_upload else f"Rate history: {name}")
+        except Exception as exc:  # noqa: BLE001 - named; the calculators are already up
+            log.exception("rate history not saved")
+            failed.append("history")
+            lines.append(f"❌ Rate history not saved: {telegram.esc(str(exc)[:300])}")
+    lines.append(f"COST: {telegram.esc(keep['cost'][1])}")
     text = "\n".join(lines)
     if args.no_telegram:
         print(text)

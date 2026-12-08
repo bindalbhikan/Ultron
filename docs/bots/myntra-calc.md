@@ -5,59 +5,57 @@
 Telegram, the Myntra menu button (🧮 Calculator), or the workflow (inputs `accounts`, `no_upload`). Reads only: no
 price is changed on the portal.
 
-**Result**: one workbook per Myntra account (`portals/myntra.py` `ACCOUNTS`: MAIN 19170, DBCC 32207, FMCC 35426,
-EXIM 109704) in Drive AGENT WORK > MYNTRA > CALCULATOR, named `<ACCOUNT> SELLER ID <id>.xlsx` (replaced in place,
-same link), and one Telegram message with the links. It is the owner's hand-run tool (PRICING/MYNTRA CAL V2,
-`run.bat`) made automatic: same sheets and columns, nothing typed in by hand.
+**What it is** (owner, 8 Dec 2026: "same to same", no other result; no data given by hand): the owner's own tool,
+PRICING/MYNTRA CAL V2, run as is. Its code is copied unchanged into `src/ultron/workings/myntra_calc/v2/`
+(`update_calculator.py`, `build_gt_report.py`, `verify_calculator.py`, `myntra_common.py`, `account_config.json`) and
+runs in the order of its `run.bat`. The one change: the rate card PDF's text is read with pypdfium2 instead of pypdf
+(the same Return Fee rows on every rate card PDF of the four accounts, checked 8 Dec 2026). The code uses openpyxl, as
+V2 does (the one working allowed to, owner's decision). `v2/` is left out of ruff.
 
-**Inputs** (all read fresh each run):
+**Result**: per Myntra account (`portals/myntra.py` `ACCOUNTS`: MAIN 19170, DBCC 32207, FMCC 35426, EXIM 109704),
+V2's two files in Drive AGENT WORK > MYNTRA > CALCULATOR, replaced in place (same link): `MAIN SELLER ID <id>.xlsx`
+(V2's name for every account) and `GT_Report_<id>.xlsx`; one Telegram message with the links, the style counts, the
+TP NA count and V2's portal check (`verify_calculator.py`). V2's template for an account with no calculator yet:
+CALCULATOR/TEMPLATE/`Myntra Pricing Calculator TEMPLATE.xlsx`.
 
-| What | From |
+**V2's inputs, made automatically** (`pipeline.fetch`, into an account folder laid out as V2's `accounts/<id>/`):
+
+| V2 file | Made from |
 |---|---|
-| live styles, List Price (MRP less the discount running today) | the portal's style list (`MyntraPortal.style_list`) |
-| commission, fixed fee + incentive, seller marketing, with their terms | Rate Cards > Search (`/terms/search/v2/bulk`), one style view per brand + article type for the codes |
-| GT per level | the portal's settlement calculator on style id 1 (no anchor), each GT edge found to the rupee |
-| return fee per level | the Logistics & Other Charges Rate Card PDF in force (Charges and Policies) |
-| incentive anchors, TP events | Pricing > Recommendations (`fetchRecommendationsFilter`) |
-| SKU (MASTER STYLE CODE) | MasterSheet, any Myntra channel, by MYNTRA STYLE ID |
-| COST | FINAL COST of the owner's cost sheet (AGENT WORK/COST SHEET MERGE WROKING/final_single_sheet.xlsx, Drive id `COST_SHEET_ID`) by MASTER STYLE CODE; unreadable: the MasterSheet's COST (the same costs, copied at 1 AM), named on the Summary |
-| TP typed by hand, Return %, REMARK, 999 PRICE SET, LIQ TP, SP TO TP Remark | the last workbook on Drive, by style id |
+| `portal_data/portal_slabs_*.txt`, `portal_anchors_*.txt`, `portal_check_*.json` | `scan.py`: the owner's Chrome scanner (`portal_scan_console.js`) line for line in Python, on the bot's own portal session (no Chrome): the same calls (`fetchRecommendationsFilter`, `settlement-pricing/view`, `calculate/CALCULATE_SETTLEMENT_AMOUNT` on style id 1, `CALCULATE_SELLING_PRICE`), the same edge search, numbers written as JavaScript writes them |
+| `input/styles_<id>.csv` | one style per Brand x Category: a live one from the portal's style list, else one of the calculator's rows |
+| `input/myntra_commission_<id>_*.xlsx` | Rate Cards > Search (`/terms/search/v2/bulk`) of those Brand x Categories, in the portal download's sheets and columns (Commission, Fixed Fee, Seller Marketing); every account's export is there before V2 runs, as V2 reads the others for royalty brands |
+| `input/Rate card <name>.pdf` | the Logistics & Other Charges Rate Card in force (Charges and Policies) |
+| `output/MAIN SELLER ID <id>.xlsx` | the last calculator on Drive (the template the first time) |
 
-**Brands** (owner, 8 Dec 2026): Fashfun, Murcia, DressBerry, all about you only; EXIM every brand. The brands
-left out are named on the Summary.
+**Rows and TP** (`pipeline.sync_rows`, before V2 runs): V2 itself adds rows only to an empty calculator, so every
+live style of the account's brands that TP TO SP lacks gets a row (formulas and format copied down, as V2's
+`prefill_rows`): Style id, Brand, Category, Gender (portal), SKU, Return % (the calculator's most common, else 30 %).
+Rows are never removed. On every row: SKU = the MasterSheet's MASTER STYLE CODE, **TP = COST × 1.22** (FINAL COST of
+the owner's cost sheet AGENT WORK/COST SHEET MERGE WROKING/final_single_sheet.xlsx, Drive id `COST_SHEET_ID`; unreadable:
+the MasterSheet's COST), **NA** without a cost (owner, 8 Dec 2026; V2's formulas then show 0 for that row).
 
-Royalty 1 % only for Myntra's own brands (seller marketing term `brandType` INTERNAL), else 0.
+**Brands** (owner, 8 Dec 2026): Fashfun, Murcia, DressBerry, all about you; EXIM every brand.
 
-**TP** of a style: the one typed by hand (a TP that differs from the last run's OG TP) is kept; otherwise
-OG TP = COST × 1.22 (22 % margin on cost, owner). A style whose SKU is not in the cost sheet shows **NA** in COST,
-OG TP and TP (owner, 8 Dec 2026: never blank or 0), unless a TP was typed; the Telegram message counts them. **Return %**: kept per style; a new style gets the account's most
-common Return %.
+**Failures**: an account that fails (no session, a portal error, a V2 script error) is named in the message; its Drive
+files stay as they were. A Brand x Category the scan cannot read is an `# ERROR` line in portal_slabs (as V2's scanner
+wrote it) and named in the message. FMCC's login is refused by Pricing > Recommendations ("PartnerType or userId is
+null or invalid", 8 Dec 2026): its anchors file has no anchors / TP events, and the message says so.
 
-**Pricing rules** (`myntra_calc/model.py`; the workbook's formulas are the same steps, checked cell for cell
-against Excel's own recalculation, 8 Dec 2026):
+**Rate history** (`history.py`; owner, 8 Dec 2026: kept in one place, monthly, all accounts): every run also puts what
+it read into Drive AGENT WORK > MYNTRA > CALCULATOR > HISTORY > `MYNTRA RATE HISTORY <MON-YY>.xlsx`, one file per month
+for every account (Seller ID column), for the CTA / incentive claim working. Sheets: TP EVENTS (style, event from / to,
+cohort, opt-in, TP settlement, TP comm % and fixed fee incl GST), INCENTIVE ANCHORS, COMMISSION, FIXED FEE (with
+Incentive Value), SELLER MARKETING (the rate card by date, as the portal's Rate Card Search download), RATE CARD PDFS;
+the PDFs themselves in HISTORY/PDF. A record is one row with First Seen / Last Seen (the days it was on the portal):
+past TP events leave Recommendations, so these copies are their only record. Back-filled 8 Dec 2026 from the owner's
+V2 files (anchors of 4/5/14/21 Oct, rate card exports of 29/30 Sep, the 10 Sep rate card PDF); TP events before
+4 Oct 2026 are not on record.
 
-1. a TP event running on the Pricing Date: its own commission and fee while the settlement is within its TP
-   settlement. Two records of one event (same style, start, settlement, cohort): the latest counts.
-2. the rate card less the fixed fee incentive while the List Price is within the style's anchor
-   (Max List Price = Anchor Price × (1 + tolerance %)); a style without an anchor gets the incentive at any price.
-3. the plain rate card.
+**PDF layout** (1 Nov 2026 card): "Reverse Logistics Charges", "6–47", "1,191", "Old Level 10" are turned into the
+13 Apr 2026 card's "Return Fee", "6-47", "1191", "10" before V2 reads it (`v2/myntra_common.py`, marked Ultron); the
+same 15 Return Fee rows from both cards.
 
-**Checks against the portal** (on the Summary and in the Telegram message):
-
-* every Brand-Category at 12 List Prices against the portal's own calculator (8 Dec 2026: 1,368 of 1,368 equal).
-* Settlement on Myntra (SP TO TP): the portal's live quote of each style with an anchor or a TP event at its List
-  Price. The recommendations' own "current settlement" can be days old, so it is not used. Where the live quote
-  and the anchor disagree on the incentive, the quote wins (Style Anchor, Cap in force): **No (portal)** = the
-  incentive is paid above Max List Price (an anchor re-issued that night, not enforced yet), so no cap;
-  **Yes (portal)** = not paid below it, so Max List Price = List Price − 1. 8 Dec 2026: MAIN 1,253 of 1,256 and
-  DBCC 716 of 716 styles equal within Rs 1; the 3 left are July TP windows the portal no longer applies.
-
-**Known edge**: when a TP event's own rates are worse than the rate card, the lowest price that pays the TP can fall
-inside the TP window; TP TO SP then shows a negative DELTA (1 of 2,469 MAIN styles, 8 Dec 2026).
-
-**Failures**: an account that fails (no session, a portal error) is left out and named; its Drive workbook stays.
-FMCC's login is refused by Pricing > Recommendations ("PartnerType or userId is null or invalid", 8 Dec 2026): its
-workbook is built without anchors / TP events and says so on the Summary and in the message. A Brand-Category
-without a commission or fixed fee term, or whose styles the portal does not know, is left out and named.
-
-**Time**: about 15 minutes for the four accounts (MAIN 5, DBCC 4, FMCC 4, EXIM 1).
+**Check, 8 Dec 2026** (MAIN, V2's `verify_calculator.py` against the portal): 34 Brand-Categories OK, 8 off by a few
+rupees at some prices (V2's own run by hand, 21 Oct: 33 OK, 9 off); TP TO SP 2,277 -> 3,986 rows, same sheets and
+headers as V2's file; TPs differ from the owner's 21 Oct file only where the cost sheet's cost changed since.

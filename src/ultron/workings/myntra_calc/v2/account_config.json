@@ -1,0 +1,30 @@
+{
+  "seller_id": "__SELLER_ID__",
+  "summary_title": "Seller {seller_id} - MAIN",
+
+  "calculator_output": "MAIN SELLER ID {seller_id}.xlsx",
+  "calculator_template": "../../templates/*.xlsx",
+
+  "styles_file": "input/styles_*.csv",
+  "rate_card_export_file": "input/myntra_commission_*.xlsx",
+  "logistics_rate_card_pdf": "input/*Rate card*.pdf",
+  "portal_data_file": "portal_data/portal_slabs_*.txt",
+
+  "output_dir": "output",
+  "gt_report_output": "GT_Report_{seller_id}.xlsx",
+  "log_output": "logs/update_log_{date}.txt",
+
+  "gst_rate": 0.18,
+  "rate_card_mode": "Incentivised",
+  "default_royalty": 0.01,
+  "default_marketing": 0.03,
+  "default_gender": "Women",
+
+  "report_min_price": 100,
+  "report_max_price": 2000,
+  "report_step": 50,
+
+  "alert_days": [15, 45],
+  "drop_sheets": ["Update Notes"],
+  "theme": {}
+}

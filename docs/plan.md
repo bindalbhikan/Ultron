@@ -92,7 +92,7 @@ instruction. Instructions come only from the owner's Telegram chat.
 | M2 | Payment reconciliation (settlement vs delivered orders) | ❌ Myntra's calls are known (next / outstanding payment, payment history, monthly seller reports: `docs/knowledge/myntra-partner.md`); the AJIO SRM ledger is already read by `ajio-spf`; Flipkart's Settled Transactions / Profit and Loss reports are known (`docs/knowledge/flipkart-seller.md`); the monthly payment reports of all three are now kept in PORTAL REPORTS (`portal-reports`) | |
 | M3 | Return analysis (full month) + SPF month | ✅ | `returns` the 15th |
 | M7 | Flipkart listing file daily (price, settlement, stock) to Drive | ✅ (14 Nov 2026); Flipkart's own .xls needs a capture of its Download click | `flipkart-listing-file` 11 AM daily |
-| M8 | Myntra TP / SP calculator per account, automatic (the owner's PRICING/MYNTRA CAL V2 tool) | ✅ (8 Dec 2026); FMCC without anchors / TP events until its login may read Recommendations | `myntra-calc` 2 AM daily |
+| M8 | Myntra TP / SP calculator per account, automatic (the owner's PRICING/MYNTRA CAL V2 tool) | ✅ (8 Dec 2026: the owner's V2 code run as is, inputs fetched automatically); FMCC without anchors / TP events until its login may read Recommendations | `myntra-calc` 2 AM daily |
 | M6 | Flipkart settlement to the owner's Final TP | ✅ (14 Nov 2026); TP ↔ SP calculator workbook per brand + category ✅ | `flipkart-price` on request, `flipkart-calc` Monday 7 AM |
 | M4 | Dead / slow stock | ✅ | `deadstock` the 1st, 11 AM |
 | M5 | Next month's plan | ✅ | inside `mis` |
