@@ -51,6 +51,10 @@ the PDFs themselves in HISTORY/PDF. A record is one row with First Seen / Last S
 past TP events leave Recommendations, so these copies are their only record. Back-filled 8 Dec 2026 from the owner's
 V2 files (anchors of 4/5/14/21 Oct, rate card exports of 29/30 Sep, the 10 Sep rate card PDF); TP events before
 4 Oct 2026 are not on record.
+**Back-fill** (owner, 8 Dec 2026: Nov onward): `run.py myntra-calc --history-from YYYY-MM-DD` (workflow input
+`history_from`) puts the rate card and logistics PDF in force on every day from that day to today, every account, into
+the monthly files; the calculators are not run. The portal answers the rate card for a past day; past TP events and
+incentive anchors are gone from Recommendations, so those sheets are not back-filled.
 
 **PDF layout** (1 Nov 2026 card): "Reverse Logistics Charges", "6–47", "1,191", "Old Level 10" are turned into the
 13 Apr 2026 card's "Return Fee", "6-47", "1191", "10" before V2 reads it (`v2/myntra_common.py`, marked Ultron); the

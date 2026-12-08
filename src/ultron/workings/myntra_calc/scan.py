@@ -266,22 +266,7 @@ def portal_data(pricing: Pricing, seller: str, rows: list[dict], recs: list[dict
     (folder / f"portal_anchors_{seller}_{stamp}.txt").write_text(anchors_text(pricing, recs, seller, now), encoding="utf-8",
                                                                   newline="\n")
     s = Scan(pricing, now)
-    for r in rows:
-        try:
-            r["view"] = _post(pricing, f"{API}/view", {"styleId": r["styleId"]})
-            r["status"] = "OK"
-        except Exception as exc:  # noqa: BLE001 - an invalid style: a proxy below
-            r["status"], r["error"] = "INVALID", str(exc)
-    for r in [x for x in rows if x["status"] == "INVALID"]:
-        b = next((x for x in rows if x.get("view") and x["brand"] == r["brand"]), None)
-        c = next((x for x in rows if x.get("view") and x["category"] == r["category"]), None)
-        if b and c:
-            r["view"] = {**c["view"], "brand": b["view"]["brand"], "brandName": r["brand"]}
-            r["scanId"], r["status"] = b["styleId"], "PROXY"
-            log.warning("PROXY %s | %s: style %s invalid (%s)", r["brand"], r["category"], r["styleId"], r["error"])
-        else:
-            r["status"] = "ERROR"
-            s.errors.append(f"{r['brand']} | {r['category']} | {r['styleId']}: {r['error']}")
+    look_up(pricing, rows, s.errors)
 
     lines, checks, lock, todo = [], {}, threading.Lock(), list(rows)
 
@@ -334,6 +319,28 @@ FF_HEAD = ["Rate Date", "Brand Filter", "Fulfilment Mode", "Brand", "Master Cate
 MKT_HEAD = ["Rate Date", "Brand Filter", "Fulfilment Mode", "Brand", "Master Category", "Article Type", "Gender",
             "Commission Model", "Term Start", "Term End", "brandType", "collectionFrequency", "contributionPercentage",
             "Contribution Basis", "Brand Code", "Article Type Code", "Term ID"]
+
+
+def look_up(pricing: Pricing, rows: list[dict], errors: list[str]) -> dict:
+    """Each row's style view (brand / article codes, gender); an invalid style takes a proxy of the same brand and
+    category, else it is named in `errors`. Returns {(brand, category): view}."""
+    for r in rows:
+        try:
+            r["view"] = _post(pricing, f"{API}/view", {"styleId": r["styleId"]})
+            r["status"] = "OK"
+        except Exception as exc:  # noqa: BLE001 - an invalid style: a proxy below
+            r["status"], r["error"] = "INVALID", str(exc)
+    for r in [x for x in rows if x["status"] == "INVALID"]:
+        b = next((x for x in rows if x.get("view") and x["brand"] == r["brand"]), None)
+        c = next((x for x in rows if x.get("view") and x["category"] == r["category"]), None)
+        if b and c:
+            r["view"] = {**c["view"], "brand": b["view"]["brand"], "brandName": r["brand"]}
+            r["scanId"], r["status"] = b["styleId"], "PROXY"
+            log.warning("PROXY %s | %s: style %s invalid (%s)", r["brand"], r["category"], r["styleId"], r["error"])
+        else:
+            r["status"] = "ERROR"
+            errors.append(f"{r['brand']} | {r['category']} | {r['styleId']}: {r['error']}")
+    return {(r["brand"], r["category"]): r["view"] for r in rows if r.get("view")}
 
 
 def export(path: Path, pricing: Pricing, views: dict, day: date) -> int:

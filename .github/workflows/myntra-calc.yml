@@ -7,6 +7,9 @@ on:
       accounts:
         description: "Myntra accounts, e.g. MAIN,DBCC (empty = every account)"
         default: ""
+      history_from:
+        description: "YYYY-MM-DD = only back-fill the rate history (rate card + PDF) from that day to today"
+        default: ""
       no_upload:
         description: "1 = test run: the workbooks only as the run's artifact, Drive not changed"
         default: ""
@@ -38,11 +41,12 @@ jobs:
       DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
       IN_ACCOUNTS: ${{ inputs.accounts }}
       IN_NO_UPLOAD: ${{ inputs.no_upload }}
+      IN_HISTORY_FROM: ${{ inputs.history_from }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - name: Run
-        run: bash scripts/github/ci_run.sh myntra-calc ${IN_ACCOUNTS:+--accounts "$IN_ACCOUNTS"} ${IN_NO_UPLOAD:+--no-upload}
+        run: bash scripts/github/ci_run.sh myntra-calc ${IN_ACCOUNTS:+--accounts "$IN_ACCOUNTS"} ${IN_NO_UPLOAD:+--no-upload} ${IN_HISTORY_FROM:+--history-from "$IN_HISTORY_FROM"}
       - name: Upload run output (encrypted)
         if: always()
         uses: actions/upload-artifact@v4

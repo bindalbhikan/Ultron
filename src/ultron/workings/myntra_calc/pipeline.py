@@ -29,7 +29,7 @@ import shutil
 import subprocess
 import sys
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import polars as pl
@@ -205,6 +205,19 @@ def sync_rows(path: Path, live: list[tuple[int, str, str]], genders: dict, tp_of
 
 # ---- one account
 
+def pick_styles(account: str, portal, rows: list) -> tuple[list, list[dict]]:
+    """(live styles, one style per Brand x Category as the owner's styles file: a live one first, else a calculator row)."""
+    every = style_list(portal.style_list())
+    mine = account in ALL_BRANDS
+    ours = {b.lower() for b in BRANDS}
+    styles = every if mine else every.filter(pl.col("BRAND").str.to_lowercase().is_in(list(ours)))
+    live = [(r["STYLE ID"], r["BRAND"], r["ARTICLE TYPE"]) for r in styles.iter_rows(named=True)]
+    pick: dict[tuple[str, str], int] = {}
+    for sid, b, c in live + [x for x in rows if mine or x[1].lower() in ours]:
+        pick.setdefault((b, c), sid)
+    return live, [{"brand": b, "category": c, "styleId": sid} for (b, c), sid in sorted(pick.items())]
+
+
 def fetch(account: str, root: Path, today: date, shared: dict, keep: dict) -> dict:
     """Fill accounts/<seller>/ for V2 from the portal and Drive; the account's row counts."""
     from ..core.drive import agent_folder
@@ -230,21 +243,12 @@ def fetch(account: str, root: Path, today: date, shared: dict, keep: dict) -> di
     portal = clients.myntra(account)
     try:
         pricing = Pricing(portal, seller)
-        every = style_list(portal.style_list())
-        mine = account in ALL_BRANDS
-        ours = {b.lower() for b in BRANDS}
-        styles = every if mine else every.filter(pl.col("BRAND").str.to_lowercase().is_in(list(ours)))
+        live, scan_rows = pick_styles(account, portal, rows)
         try:
             recs, note = pricing.recommendations(), ""
         except Refused as exc:      # FMCC's login, 8 Dec 2026: "PartnerType or userId is null or invalid"
             recs, note = [], f"Pricing > Recommendations refused for this login ({exc}): no incentive anchors / TP events"
             log.warning("%s: %s", account, note)
-        live = [(r["STYLE ID"], r["BRAND"], r["ARTICLE TYPE"]) for r in styles.iter_rows(named=True)]
-        # one style per Brand x Category, as the owner's styles file: a live one first, else a row of the calculator
-        pick: dict[tuple[str, str], int] = {}
-        for sid, b, c in live + [x for x in rows if mine or x[1].lower() in ours]:
-            pick.setdefault((b, c), sid)
-        scan_rows = [{"brand": b, "category": c, "styleId": sid} for (b, c), sid in sorted(pick.items())]
         lines = ["BRAND NAME,ARTICLE TYPE,STYLE ID"] + [f'"{r["brand"]}","{r["category"]}",{r["styleId"]}' for r in scan_rows]
         (home / "input" / f"styles_{seller}.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
         found = scan.portal_data(pricing, str(seller), scan_rows, recs, home / "portal_data")
@@ -294,7 +298,81 @@ def upload(path: Path) -> str:
     return DriveFile(agent_folder(*FOLDER, create=True).put(path, XLSX)).url
 
 
+def backfill(args) -> int:
+    """The rate card (Commission, Fixed Fee, Seller Marketing) and logistics rate card PDF in force on every day from
+    --history-from to today, for every account, into the monthly rate history (owner, 8 Dec 2026: "1 Nov se till date
+    continue"). The portal answers the rate card for any past day; past TP events and incentive anchors have left
+    Pricing > Recommendations, so they are not back-filled. The calculators are not touched."""
+    from ..core.drive import agent_folder
+    start, today = date.fromisoformat(args.history_from), date.today()
+    if start > today:
+        raise ValueError(f"--history-from {start} is after today")
+    days = [start + timedelta(n) for n in range((today - start).days + 1)]
+    out = output_dir("myntra-calc")
+    root = out / "backfill"
+    shutil.rmtree(root, ignore_errors=True)
+    root.mkdir(parents=True)
+    accounts = [a.strip().upper() for a in args.accounts.split(",")] if args.accounts else list(ACCOUNTS)
+    unknown = [a for a in accounts if a not in ACCOUNTS]
+    if unknown:
+        raise ValueError(f"unknown Myntra account {', '.join(unknown)} (known: {', '.join(ACCOUNTS)})")
+    folder = agent_folder(*FOLDER)
+    months: dict = {}
+    pdfs: dict[str, bytes] = {}
+    pdf_days: set[date] = set()
+    failed: list[str] = []
+    lines = [f"🧮 <b>Myntra rate history back-fill · {start:%d %b} to {today:%d %b}</b>"]
+    for account in accounts:
+        seller = ACCOUNTS[account]
+        try:
+            calc = folder.cached(calc_name(seller), out / "cache") if folder else None
+            portal = clients.myntra(account)
+            try:
+                pricing = Pricing(portal, seller)
+                _, scan_rows = pick_styles(account, portal, table_rows(calc) if calc else [])
+                errors: list[str] = []
+                views = scan.look_up(pricing, scan_rows, errors)
+                terms = 0
+                for day in days:
+                    path = root / f"myntra_commission_{seller}_{day}.xlsx"
+                    terms += scan.export(path, pricing, views, day)
+                    history.add(months, day, history.from_export(str(seller), path, day))
+                    if day not in pdf_days:     # the logistics PDF is the same for every account: once a day
+                        name, pdf = pricing.logistics_rate_card(day)
+                        pdf_days.add(day)
+                        name = re.sub(r'[\\/:*?"<>|]+', " ", name).strip() + ".pdf"
+                        pdfs.setdefault(name, pdf)
+                        history.add(months, day, history.from_pdf(name, day))
+            finally:
+                clients.myntra_done(portal, account)
+            lines.append(f"{account}: {len(views)} Brand-Categories x {len(days)} days, {terms:,} terms")
+            if errors:
+                lines.append("  Not found: " + telegram.esc("; ".join(errors))[:400])
+        except Exception as exc:  # noqa: BLE001 - one account's failure leaves the others, named
+            log.exception("%s failed", account)
+            failed.append(account)
+            lines.append(f"❌ {account}: {telegram.esc(str(exc)[:300])} (not in the history)")
+    if months:
+        try:
+            links = history.save(months, out, pdfs, not args.no_upload)
+            lines += [f'Rate history: <a href="{u}">{n}</a>' if not args.no_upload else f"Rate history: {n}"
+                      for n, u in zip(months, links)]
+        except Exception as exc:  # noqa: BLE001
+            log.exception("rate history not saved")
+            failed.append("history")
+            lines.append(f"❌ Rate history not saved: {telegram.esc(str(exc)[:300])}")
+    lines.append("TP events and incentive anchors of past days are not on the portal any more: not back-filled.")
+    text = "\n".join(lines)
+    if args.no_telegram:
+        print(text)
+    else:
+        telegram.send(text)
+    return 1 if failed else 0
+
+
 def run(args) -> int:
+    if args.history_from:
+        return backfill(args)
     today = date.today()
     out = output_dir("myntra-calc")
     root = out / "work"
@@ -365,4 +443,6 @@ def main(argv=None) -> int:
     p.add_argument("--accounts", default="", help="e.g. MAIN,DBCC (default: every Myntra account)")
     p.add_argument("--no-upload", action="store_true", help="keep the workbooks in output/, do not put them on Drive")
     p.add_argument("--no-telegram", action="store_true", help="print the report instead of sending it")
+    p.add_argument("--history-from", default="", help="YYYY-MM-DD: only back-fill the rate history (rate card + PDF) "
+                   "from that day to today; the calculators are not run")
     return run_bot("Myntra calculator", p, run, argv)
