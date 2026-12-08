@@ -36,6 +36,7 @@
   myntra-zero-td every 2 h 7 AM-7 PM + 10 AM daily, styles live at MRP  python run.py myntra-zero-td --help
   stock-update 10 AM: the last run's ready stock out of OMSGuru, today's in  python run.py stock-update --help
   master-sheet 1 AM daily, MasterData of the SKU master from OMSGuru  python run.py master-sheet --help
+  ready-stock-orders 10 AM: OMSGuru orders of the ready stock SKUs, with status  python run.py ready-stock-orders --help
 """
 import importlib
 import sys
@@ -64,7 +65,8 @@ BOTS = {"sale": "ultron.workings.sale.pipeline", "vms": "ultron.workings.vms.pip
         "flipkart-calc": "ultron.workings.flipkart_price.calculator",
         "flipkart-listing-file": "ultron.workings.flipkart_price.listing_file",
         "stock-update": "ultron.workings.stock_update.pipeline",
-        "master-sheet": "ultron.workings.master_sheet.pipeline"}
+        "master-sheet": "ultron.workings.master_sheet.pipeline",
+        "ready-stock-orders": "ultron.workings.ready_stock_orders.pipeline"}
 
 
 def main(argv: list[str]) -> int:

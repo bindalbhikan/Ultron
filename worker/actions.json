@@ -470,6 +470,21 @@
       }
     }
   },
+  "readystock": {
+    "workflow": "ready-stock-orders.yml",
+    "inputs": [
+      "since"
+    ],
+    "about": "Orders of the ready stock SKUs (READY STOCK MASTER SHEET.xlsx) from OMSGuru into ORDER SHEET.xlsx with their status, no order twice. inputs: since=YYYY-MM-DD to read from that day",
+    "chat": false,
+    "fields": {
+      "since": {
+        "description": "Read orders from this day (YYYY-MM-DD), else the last READY_STOCK_DAYS days",
+        "default": "",
+        "type": "string"
+      }
+    }
+  },
   "erpomsreturn": {
     "workflow": "erp-oms-return.yml",
     "inputs": [

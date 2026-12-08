@@ -1,0 +1,51 @@
+name: Ready stock orders
+
+on:
+  # Started by the Telegram worker's cron (SCHEDULE in worker/src/worker.js) at 10 AM IST daily, or by hand / /readystock.
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "Read orders from this day (YYYY-MM-DD), else the last READY_STOCK_DAYS days"
+        default: ""
+
+concurrency:
+  group: ready-stock-orders
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TZ: Asia/Kolkata
+      RUN_MODE: github-actions
+      # the repo is public: the run's log and output are uploaded only encrypted (scripts/github/ci_run.sh)
+      ARTIFACT_KEY: ${{ secrets.ARTIFACT_KEY }}
+      AGENT_WORK_FOLDER_ID: ${{ vars.AGENT_WORK_FOLDER_ID }}
+      OMSGURU_EMAIL: ${{ secrets.OMSGURU_EMAIL }}
+      OMSGURU_PASSWORD: ${{ secrets.OMSGURU_PASSWORD }}
+      OMSGURU_OTP: ${{ secrets.OMSGURU_OTP }}
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+      GOOGLE_OAUTH_REFRESH_TOKEN: ${{ secrets.GOOGLE_OAUTH_REFRESH_TOKEN }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      READY_STOCK_DAYS: ${{ vars.READY_STOCK_DAYS }}
+      IN_SINCE: ${{ inputs.since }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Run report
+        run: |
+          set --
+          if [ -n "$IN_SINCE" ]; then set -- "$@" --since "$IN_SINCE"; fi
+          bash scripts/github/ci_run.sh ready-stock-orders "$@"
+      - name: Upload run output (encrypted)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ready-stock-orders-${{ github.run_id }}
+          path: secure/
+          if-no-files-found: ignore
+          retention-days: 14

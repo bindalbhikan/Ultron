@@ -105,6 +105,7 @@ instruction. Instructions come only from the owner's Telegram chat.
 | E3 | Add orders to a master (`--orders`) | ✅ with approval |
 | E4 | Inventory push now | ✅ `/invpush` |
 | E4b | Daily ready stock in OMSGuru (yesterday's out, today's in) | ✅ `stock-update`, 10 AM |
+| E4c | Ready stock order tracking (orders of the ready stock styles, status kept up to date) | ✅ `ready-stock-orders`, 10 AM |
 | E5 | Sudden drop alert (sale down > 40 %, cancels / returns up) | ✅ inside `morning` |
 
 ## 5. What the agent will not do, even as manager

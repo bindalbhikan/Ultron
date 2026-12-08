@@ -142,6 +142,13 @@ const COMMANDS = {
                    if (args.length === 1 && args[0].toLowerCase() === "dry") return { dry_run: "1" };
                    return "Use /stockupdate or /stockupdate dry";
                  } },
+  readystock: { workflow: "ready-stock-orders.yml", icon: "📋", name: "Ready stock orders", portal: "all", minutes: 15,
+                examples: ["/readystock", "/readystock 2026-12-01"],
+                inputs: (args) => {
+                  if (args.length === 0) return {};
+                  if (args.length === 1 && /^\d{4}-\d{2}-\d{2}$/.test(args[0])) return { since: args[0] };
+                  return "Use /readystock or /readystock YYYY-MM-DD";
+                } },
   erpomsreturn: { workflow: "erp-oms-return.yml", icon: "↩️", name: "ERP to OMSGuru returns", portal: "reports", minutes: 30,
                   examples: ["/erpomsreturn"], inputs: none("/erpomsreturn") },
   ticketfollowup: { workflow: "ticket-followup.yml", icon: "🎫", name: "Ticket follow-up", portal: "reports", minutes: 5,
@@ -261,6 +268,7 @@ const SCHEDULE = [
   { ist: "9:30 AM daily", cron: "0 4 * * *", cmd: "morning" },
   { ist: "10:00 AM daily", cron: "30 4 * * *", cmd: "stock" },
   { ist: "10:00 AM daily", cron: "30 4 * * *", cmd: "stockupdate" },
+  { ist: "10:00 AM daily", cron: "30 4 * * *", cmd: "readystock" },   // owner, 8 Dec 2026
   { ist: "10:15 AM Monday", cron: "45 4 * * *", weekdays: [1], cmd: "weekly" },
   { ist: "11:00 AM on the 1st", cron: "30 5 * * *", day: 1, cmd: "deadstock" },
   { ist: "11:00 AM on the 2nd", cron: "30 5 * * *", day: 2, cmd: "mis" },
@@ -421,6 +429,7 @@ const SCREENS = {
       [["🧪 Dry run", "r:invpush dry"], ["⚠️ Push now", "c:invpush"]],
       [["❌ Failed listings", "m:invfailed"]],
       [["📦 Stock update · dry", "r:stockupdate dry"], ["⚠️ Stock update", "c:stockupdate"]],
+      [["📋 Ready stock orders", "r:readystock"]],
       back("all"),
     ],
   },
