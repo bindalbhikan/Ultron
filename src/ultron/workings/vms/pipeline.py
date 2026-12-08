@@ -214,10 +214,18 @@ def run(args) -> int:
     missing = None
     per_day: dict = {}
     sla_error = ""
+    gaps: list[date] = []
+    if not args.erp_only and not args.only_no_vms:
+        # blank days of this month and the last one (a missed run, a channel added mid-month) are counted again
+        upto = dates[-1]
+        first = (upto.replace(day=1) - timedelta(days=1)).replace(day=1)
+        gaps = [d for d in book.blank_days(first, upto) if d not in dates]
+        if gaps:
+            log.info("Blank days counted again: %s", ", ".join(f"{d}" for d in gaps))
     if not args.erp_only:
         # ERP vs VMS needs no SLA date: this part failing must not stop it (it is reported at the end).
         try:
-            df, new_pairs, errors = collect(dates, book.awb_cache(), chans)
+            df, new_pairs, errors = collect(sorted({*dates, *gaps}), book.awb_cache(), chans)
             if df.height == 0:
                 # Never overwrite the sheet with zeros: no Myntra order at all means a listing problem.
                 raise RuntimeError(f"No Myntra orders found for SLA {dates[0]} - {dates[-1]}; month sheet left unchanged")
@@ -231,7 +239,10 @@ def run(args) -> int:
             for d, counts in per_day.items():
                 book.write_day(d, counts)
                 log.info("SLA %s: %s", d, counts)
-        missing = df.filter(~pl.col("In VMS")).sort(["SLA Date", "Code", "Myntra AWB"], maintain_order=True)
+            for d in gaps:   # blank cells only: what a day already has is kept
+                book.write_day(d, day_counts(df, d, codes), only_blank=True)
+                log.info("SLA %s (blank cells): %s", d, day_counts(df, d, codes))
+        missing = df.filter(~pl.col("In VMS") & pl.col("SLA Date").is_in(dates)).sort(["SLA Date", "Code", "Myntra AWB"], maintain_order=True)
         book.write_no_vms(dates, list(missing.select("SLA Date", "Code", "Myntra AWB").iter_rows()))
         log.info("NO VMS: %d orders on %d SLA date(s)", missing.height, len(dates))
         book.save_awb_cache(new_pairs)

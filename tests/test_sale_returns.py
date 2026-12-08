@@ -34,3 +34,29 @@ def test_returns_by_day():
     assert (D1, "FLIPKART") not in values          # a blank COUNT leaves the day out, never a part sum
     assert any("02 Nov FLIPKART" in n for n in notes)
     assert any("Shopsy_X" in n for n in notes)
+
+
+def test_blank_counts_are_kept_blank():
+    from ultron.workings.sale.returns import blank_counts
+    assert blank_counts(ROWS, [D1, D2]) == {(D1, "FLIPKART")}
+
+
+def test_zero_fill_leaves_failed_sources_blank(tmp_path):
+    from openpyxl import Workbook
+
+    from ultron.workings.sale.workbook import SaleWorkbook
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = D1.replace(day=1)
+    ws.append(["", "FBF", "", "", "", "SJIT", "", "", ""])
+    ws.append(["DATE", "GROSS", "RETURN", "Cancel", "NET", "GROSS", "RETURN", "Cancel", "NET"])
+    ws.append([D1, 4, None, None, None, None, 3, None, None])
+    path = tmp_path / "sale.xlsx"
+    wb.save(path)
+    book = SaleWorkbook(path)
+    filled = book.zero_fill([D1], lambda d, b, m: b == "SJIT" and m != "RETURN")
+    ws = book.month_sheet(D1.year, D1.month)
+    assert [ws.cell(4, c).value for c in (2, 3, 4, 6, 7, 8)] == [4, 0, 0, None, 3, None]
+    assert filled == 2
+    assert book.write(D1, "FBF", "RETURN", 5, only_if_empty=True)        # a 0 is replaced once returns are logged
+    assert not book.write(D1, "SJIT", "RETURN", 9, only_if_empty=True)   # a typed number is kept

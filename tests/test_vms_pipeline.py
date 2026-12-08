@@ -109,3 +109,18 @@ def test_every_page_of_vms_scans_is_read(told):
     vms = VmsClient("u", "p")
     vms._scans_page = lambda start, end, page: {"list": [{"awb": f"A{page}", "linkedTrackingIds": [f"L{page}"]}], **told(page)}
     assert vms.scanned_awbs(date(2026, 12, 1), date(2026, 12, 3)) == {"A0", "A1", "A2", "L0", "L1", "L2"}
+
+
+def test_blank_days_are_counted_again_keeping_what_they_have(tmp_path):
+    """A day left blank (missed run, a channel added mid-month) is found and filled; filled cells stay."""
+    d1, d2 = date(2026, 11, 18), date(2026, 11, 19)
+    path = tmp_path / "vms.xlsx"
+    write_sheets(path, {"NOV-26": (["November"] + [""] * 6, [["", "TLPL", "", "", "TOTAL", "", ""],
+                                                        ["DATE", *["ORDER COUNT", "VMS COUNT", "%"] * 2],
+                                                        [d1, 5, "", "", "", "", ""], [d2, 7, 6, "", "", "", ""]])})
+    book = VmsWorkbook(path, ["TLPL"])
+    assert book.blank_days(date(2026, 11, 1), d2) == [d1]
+    book.write_day(d1, {"TLPL": (9, 0)}, only_blank=True)
+    ws = book.wb["NOV-26"]
+    assert (ws.cell(FIRST_ROW, 2).value, ws.cell(FIRST_ROW, 3).value) == (5, 0)
+    assert book.blank_days(date(2026, 11, 1), d2) == []

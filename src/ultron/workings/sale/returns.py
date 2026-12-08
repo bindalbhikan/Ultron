@@ -6,7 +6,9 @@ a day's RETURN of a block is the sum of COUNT of that day's RETURN rows whose po
 `_` or space) belongs to the block. This is how the RETURN column was typed by hand until 30 Nov 2026.
 
 A block-day with a RETURN row whose COUNT is blank or not a number is left out and named (filled by a later run
-once COUNT is typed); a block-day with no RETURN row is left blank, never a 0. A portal word no block knows is named.
+once COUNT is typed); a block-day with no RETURN row gets a 0 from the sale run's zero fill (owner, 8 Dec 2026: no
+return logged that day = 0) and is overwritten by a later run once a RETURN row is logged. A portal word no block knows
+is named.
 """
 from __future__ import annotations
 
@@ -66,16 +68,38 @@ def returns_by_day(rows: list[list[str]], days: list[date], myntra=()) -> tuple[
     return {k: v for k, v in total.items() if k not in blank}, notes
 
 
+def blank_counts(rows: list[list[str]], days: list[date], myntra=()) -> set[tuple[date, str]]:
+    """(day, block) of the report days with a RETURN row whose COUNT is blank or not a number."""
+    wanted, out = set(days), set()
+    for row in rows:
+        row = [str(v).strip() for v in row] + [""] * 5
+        if row[4].upper() != "RETURN" or row[2].isdigit():
+            continue
+        try:
+            day = datetime.strptime(row[0], "%d-%m-%Y").date()
+        except ValueError:
+            continue
+        block = portal_block(row[1], myntra)
+        if day in wanted and block:
+            out.add((day, block))
+    return out
+
+
 def otp_rows() -> list[list[str]]:
     from ..myntra_otp.pipeline import otp_sheet
     return otp_sheet().get_all_values()
 
 
-def fill_returns(book, days: list[date], rows: list[list[str]] | None = None) -> list[str]:
-    """Write the sheet's RETURN into blank RETURN cells (a number already there is kept: the owner's word wins)
-    and return the notes: gaps, and cells whose number differs from the sheet."""
-    values, notes = returns_by_day(otp_rows() if rows is None else rows, days,
-                                   sorted({b for d in days for b in book.myntra_blocks(d)}))
+def fill_returns(book, days: list[date], rows: list[list[str]] | None = None,
+                 pending: set[tuple[date, str]] | None = None) -> list[str]:
+    """Write the sheet's RETURN into blank or 0 RETURN cells (any other number already there is kept: the owner's
+    word wins) and return the notes: gaps, and cells whose number differs from the sheet. pending, when given, gets
+    the (day, block) pairs whose RETURN row has no COUNT yet: those cells must stay blank, not 0."""
+    rows = otp_rows() if rows is None else rows
+    myntra = sorted({b for d in days for b in book.myntra_blocks(d)})
+    values, notes = returns_by_day(rows, days, myntra)
+    if pending is not None:
+        pending |= blank_counts(rows, days, myntra)
     filled, differs, no_block = 0, [], set()
     for (day, block), value in sorted(values.items()):
         if not book.has_block(day, block):

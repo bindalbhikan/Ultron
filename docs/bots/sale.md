@@ -34,10 +34,16 @@ the SJIT orders come from the 30-day order report the 9:30 AM `myntra-reports` r
 * RETURN (owner, 30 Nov 2026): from the team's "Daily OTP 2026" sheet (`MYNTRA_OTP_SHEET_ID`, `sale/returns.py`):
   the COUNT of that day's STATUS = RETURN rows (PICKUP rows never count), summed per block by the PORTAL's first
   word (Myntra -> MYNTRA, Flipkart -> FLIPKART, Ajio -> AJIO B2C, Meesho -> MEESHO, Nykaa -> NYKAA, Amazon ->
-  AZ/FX/FBA). Written into **blank** RETURN cells only: a number already in the cell (typed by hand) is kept, and
-  one that differs from the sheet is named in the notes (the sheet sometimes holds a courier twice). A block-day
-  with a RETURN row whose COUNT is blank stays blank and is named (a later run fills it); no RETURN row = blank,
-  never a 0; an unknown portal word is named. The sheet failing to open never stops the report.
+  AZ/FX/FBA). Written into **blank or 0** RETURN cells only: any other number already in the cell (typed by hand) is
+  kept, and one that differs from the sheet is named in the notes (the sheet sometimes holds a courier twice). A
+  block-day with a RETURN row whose COUNT is blank stays blank and is named (a later run fills it); no RETURN row = 0
+  (zero fill below), replaced by a later run once a RETURN row is logged; an unknown portal word is named. The sheet
+  failing to open never stops the report (its RETURN cells then stay blank).
+* **Zero fill** (owner, 8 Dec 2026): after every source, each GROSS / RETURN /
+  Cancel cell of the report days that is still blank gets a 0 (`SaleWorkbook.zero_fill`), so a day with no data shows
+  0, not an empty cell. Left blank (and named in the notes) only where a 0 would be wrong: a block whose source failed
+  (FBF, Slikk), an SJIT day no report covers, RETURN when the Daily OTP sheet was not read, and a RETURN row whose
+  COUNT is not typed yet. OMS blocks' Cancel has no source and gets 0, as the NET formula already counted it.
 * `/sale today` (Telegram only): MYNTRA so far today from the **Myntra Seller API** (owner, 23 Nov 2026: the API is
   the main source, OMSGuru the backup): the open lines created today per account (MAIN, DBCC, FMCC, EXIM; token read
   live from OMSGuru, `portals/myntra_api.py`) plus OMSGuru's cancelled units (the API holds no cancelled order;

@@ -1,6 +1,6 @@
 # Project context
 
-Updated: 2 Dec 2026.
+Updated: 8 Dec 2026.
 
 - Flipkart calculator: FBF and NON_FBF use separate national quotes on both pricing sheets.
   On 2 Dec the Drive workbook was verified by checksum. All 292 independent quotes matched,
@@ -9,6 +9,9 @@ Updated: 2 Dec 2026.
 
 - Daily sale RETURN (30 Nov): filled from the Daily OTP sheet's RETURN rows (COUNT per day and block) into blank
   RETURN cells only (sale/returns.py); hand-typed numbers kept, differences named. Verify on the 1 Dec 3:30 PM run.
+- Zero fill (8 Dec): the sale report's blank GROSS / RETURN / Cancel cells of the report days get 0, except failed or
+  uncovered sources (SaleWorkbook.zero_fill); the VMS run counts blank days of this and last month again, blank cells
+  only (VmsWorkbook.blank_days). Verify on the 8 Dec 3:30 PM sale and 5:30 PM VMS runs.
 
 - Daily sale discovers new marketplace columns from the OMSGuru channel catalog and includes them in workbook totals, Telegram and dashboard summaries.
 - Run watcher uses Cloudflare Workers AI and checks log severity. Daily sale summary workflows launched from the app use the control event to deliver the result to the requesting user.

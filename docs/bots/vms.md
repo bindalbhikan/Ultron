@@ -13,6 +13,11 @@
 * **VMS scans are read to the last page** (`hasNext`): VMS sends `totalPages` 0 since Nov 2026 and only the newest 500 scans were
   read, so older packed orders showed as NO VMS. `/vms FROM TO` back-fills both parts (ERP vs VMS from FROM to today); November and
   December 2026 were written again on 3 Dec.
+* **No blank days** (owner, 8 Dec 2026): each run also counts again every day of this month and the last one, up to
+  the last SLA date, that has a blank ORDER COUNT or VMS COUNT cell (a missed run, or a channel added mid-month such as
+  EXIM): only the blank cells are written (`VmsWorkbook.blank_days`, `write_day(only_blank=True)`), so a day with no
+  orders shows 0 and the numbers a day already has stay. Its NO VMS rows are not rewritten (only the report dates').
+  The ERP VS VMS sheet shows 0 % (not a blank) on a day with no packed parcels.
 * **ERP vs VMS**: parcels packed in the ERP (report 62, portal MYNTRA: its Order ID is the Myntra
   tracking number) yesterday and today (a back-fill: from its first day), with / without a VMS scan, per channel: sheets
   `ERP VS VMS MON-YY` and `ERP NO VMS` (who packed it). Only those two days are replaced. It uses no

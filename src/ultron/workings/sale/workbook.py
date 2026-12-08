@@ -3,7 +3,8 @@
 Row 2 holds the block names (AZ/FX/FBA, MEESHO, AJIO B2C, FLIPKART, FBF, MYNTRA,
 SJIT, NYKAA, SNAPDEAL, Total), row 3 the metrics (GROSS, RETURN, Cancel, NET),
 column A the dates and a TOTAL row closes the month. RETURN is filled from the
-Daily OTP sheet into blank cells only (returns.py). Layout detection and formula repair are ported from the
+Daily OTP sheet into blank (or 0) cells only (returns.py). After every source, the report days' cells still
+blank get a 0, except those whose source failed or did not cover the day (zero_fill). Layout detection and formula repair are ported from the
 original main.py.
 """
 from __future__ import annotations
@@ -154,10 +155,33 @@ class SaleWorkbook:
         if day not in rows:
             raise RuntimeError(f"Sheet {ws.title} has no row for {day}")
         cell = ws.cell(rows[day], layout[block][metric])
-        if only_if_empty and cell.value not in (None, ""):
+        if only_if_empty and cell.value not in (None, "", 0):   # a 0 is the "nothing that day" fill (zero_fill)
             return False
         cell.value = int(value)
         return True
+
+    def zero_fill(self, days, keep_blank) -> int:
+        """Write 0 into every blank GROSS / RETURN / CANCEL cell of the report days (owner, 8 Dec 2026: a day
+        with no data shows 0, not a blank cell). keep_blank(day, block, metric) -> True leaves a cell blank: its
+        source failed or did not cover that day, so a 0 would be wrong (it stays blank and is named).
+        Returns how many cells were filled."""
+        filled = 0
+        for day in days:
+            ws = self.month_sheet(day.year, day.month)
+            layout, rows, _ = self.layout(ws)
+            if day not in rows:
+                continue
+            for block, metrics in layout.items():
+                if block == "TOTAL":
+                    continue
+                for metric in ("GROSS", "RETURN", "CANCEL"):
+                    if metric not in metrics or keep_blank(day, block, metric):
+                        continue
+                    cell = ws.cell(rows[day], metrics[metric])
+                    if cell.value in (None, ""):
+                        cell.value = 0
+                        filled += 1
+        return filled
 
     def refill_from(self, other: "SaleWorkbook", last_day: date) -> list[str]:
         """Fill GROSS / RETURN / CANCEL cells that are blank here but hold a number in `other` (the bot's

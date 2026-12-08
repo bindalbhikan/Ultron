@@ -9,7 +9,11 @@ What is written for each report day:
         with a saved login session and/or dropped by hand into the SJIT Drive folder;
         when no report covers the day, its cells stay blank and the report names the day (never a 0)
   RETURN: the RETURN rows of the team's Daily OTP sheet (MYNTRA_OTP_SHEET_ID), summed per day and block,
-        written into blank RETURN cells only: a number already there (typed by hand) is kept (returns.py)
+        written into blank (or 0) RETURN cells only: a number already there (typed by hand) is kept (returns.py)
+  ZERO FILL (owner, 8 Dec 2026): after all sources, every GROSS / RETURN / Cancel cell of the report days that is
+        still blank gets a 0 (no data that day = 0). Cells whose source failed or did not cover the day stay blank
+        and are named: a failed FBF / Slikk, an SJIT day no report covers, RETURN when the Daily OTP sheet was not
+        read, and a RETURN row whose COUNT is not typed yet.
 A source that fails is skipped and reported on Telegram; the rest of the report is still written.
 """
 from __future__ import annotations
@@ -422,6 +426,7 @@ def run(args) -> int:
     drive, path = open_book(args)
     book = SaleWorkbook(path)
     notes: list[str] = []
+    failed: set[str] = set()                       # blocks whose source failed: no 0 for them
     copy = last_bot_copy(drive)
     if copy:
         restored = book.refill_from(SaleWorkbook(copy), date.today() - timedelta(days=1))
@@ -455,6 +460,7 @@ def run(args) -> int:
     except Exception as exc:
         log.warning("FBF skipped: %s", exc)
         notes.append(f"FBF skipped ({str(exc)[:80]})")
+        failed.add("FBF")
 
     # Slikk: optional (owner, 5 Dec 2026): a failed login or no OTP skips it, named; the report still goes out
     try:
@@ -468,6 +474,7 @@ def run(args) -> int:
     except Exception as exc:
         log.warning("Slikk skipped: %s", exc)
         notes.append(f"Slikk skipped, its cells left blank ({str(exc)[:100]})")
+        failed.add("SLIKK")
 
     # Myntra SJIT: optional, its cells stay blank and the day is named when the report is missing
     alerts: list[str] = []
@@ -489,11 +496,21 @@ def run(args) -> int:
         notes.append("SJIT report not ready for " + ", ".join(f"{d:%d %b}" for d in missing) + " (left blank, not in the totals)")
 
     # RETURN: optional, from the team's Daily OTP sheet into blank RETURN cells only
+    returns_read, pending = True, set()
     try:
-        notes += fill_returns(book, days)
+        notes += fill_returns(book, days, pending=pending)
     except Exception as exc:
+        returns_read = False
         log.warning("RETURN not filled: %s", exc)
         notes.append(f"RETURN not filled from the Daily OTP sheet ({type(exc).__name__} {str(exc)[:80]})")
+
+    # ZERO FILL: a cell still blank for a report day had no data that day -> 0, unless its source failed
+    def keep_blank(d: date, block: str, metric: str) -> bool:
+        if metric == "RETURN":
+            return not returns_read or (d, block) in pending
+        return block in failed or (block == "SJIT" and d not in covered)
+    zeros = book.zero_fill(days, keep_blank)
+    log.info("Blank cells of the report days filled with 0: %d", zeros)
 
     for ws in {book.month_sheet(d.year, d.month) for d in days}:
         book.repair_formulas(ws)

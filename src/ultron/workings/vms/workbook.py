@@ -166,8 +166,28 @@ class VmsWorkbook:
             ws.cell(t, c + 1).value = f"=SUBTOTAL(9,{b}{FIRST_ROW}:{b}{t - 1})"
             ws.cell(t, c + 2).value = f"=IFERROR({b}{t}/{a}{t},0)"
 
-    def write_day(self, day: date, counts: dict[str, tuple[int, int]]) -> None:
-        """counts: code -> (order count, vms count) for one SLA date."""
+    def blank_days(self, first: date, upto: date) -> list[date]:
+        """Days first..upto of the existing month sheets with a blank ORDER COUNT or VMS COUNT cell of any code of
+        this run (a missed run, or a channel added mid-month): the run counts them again, so a day with no orders
+        shows 0 instead of a blank (owner, 8 Dec 2026). Month sheets that do not exist are not created here."""
+        out = []
+        for ws in self.wb.worksheets:
+            key = sheet_month(ws.title)
+            if not key or (key[0], key[1]) < (first.year, first.month) or (key[0], key[1]) > (upto.year, upto.month):
+                continue
+            cols = group_cols(ws)
+            for r in range(FIRST_ROW, ws.max_row + 1):
+                d = _as_date(ws.cell(r, 1).value)
+                if not isinstance(d, date) or not first <= d <= upto:
+                    continue
+                if any(code not in cols or ws.cell(r, cols[code] + k).value in (None, "")
+                       for code in self.codes for k in (0, 1)):
+                    out.append(d)
+        return sorted(set(out))
+
+    def write_day(self, day: date, counts: dict[str, tuple[int, int]], only_blank: bool = False) -> None:
+        """counts: code -> (order count, vms count) for one SLA date. only_blank: fill blank cells only (a gap day
+        found by blank_days keeps the numbers it already has)."""
         ws = self.month_sheet(day.year, day.month)
         row = None
         for r in range(FIRST_ROW, ws.max_row + 1):
@@ -179,9 +199,10 @@ class VmsWorkbook:
             raise RuntimeError(f"No row for {day} in sheet {ws.title}")
         cols = group_cols(ws)
         for code in self.codes:
-            orders, vms = counts.get(code, (0, 0))
-            ws.cell(row, cols[code]).value = int(orders)
-            ws.cell(row, cols[code] + 1).value = int(vms)
+            for k, value in enumerate(counts.get(code, (0, 0))):
+                cell = ws.cell(row, cols[code] + k)
+                if not only_blank or cell.value in (None, ""):
+                    cell.value = int(value)
         self._write_formulas(ws, row)
 
     # ---------------------------------------------------------------- NO VMS sheet
@@ -268,7 +289,7 @@ class VmsWorkbook:
                 col = 2 + 3 * g
                 put(r, col, erp, "num")
                 put(r, col + 1, vms, "num")
-                put(r, col + 2, (vms / erp) if erp else None, "pct")
+                put(r, col + 2, (vms / erp) if erp else 0, "pct")
                 ws.cell(r, col + 2).number_format = "0.0%"
         t = FIRST_ROW + len(days)
         put(t, 1, "TOTAL", "total_label")
@@ -277,7 +298,7 @@ class VmsWorkbook:
             erp, vms = sums[group]
             put(t, col, erp, "total")
             put(t, col + 1, vms, "total")
-            put(t, col + 2, (vms / erp) if erp else None, "total_pct")
+            put(t, col + 2, (vms / erp) if erp else 0, "total_pct")
             ws.cell(t, col + 2).number_format = "0.0%"
         ws.column_dimensions["A"].width = 12
         for c in range(2, ncol + 1):
