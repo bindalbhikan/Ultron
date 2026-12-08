@@ -66,7 +66,7 @@ const COMMANDS = {
              } },
   fklisting: { workflow: "flipkart-listing-file.yml", icon: "📄", name: "Flipkart listing file", portal: "flipkart", minutes: 3,
                examples: ["/fklisting"], inputs: none("/fklisting") },
-  mycalc: { workflow: "myntra-calc.yml", icon: "🧮", name: "Myntra calculator", portal: "myntra", minutes: 15,
+  mycalc: { workflow: "myntra-calc.yml", icon: "🧮", name: "Myntra calculator", portal: "myntra", minutes: 38,
             examples: ["/mycalc", "/mycalc MAIN"],
             inputs: (args) => args.length === 0 ? {} : args.length === 1 && /^[A-Za-z,]+$/.test(args[0])
               ? { accounts: args[0].toUpperCase() } : "Use /mycalc or /mycalc MAIN,DBCC" },

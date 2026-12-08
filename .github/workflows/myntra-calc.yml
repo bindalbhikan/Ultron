@@ -18,7 +18,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 90   # about 15 minutes for the four accounts (8 Dec 2026); the portal's 5xx are asked again
+    timeout-minutes: 90   # about 38 minutes for the four accounts with V2 (8 Dec 2026); the portal's 5xx are asked again
     env:
       TZ: Asia/Kolkata
       RUN_MODE: github-actions
