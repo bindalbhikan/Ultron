@@ -571,30 +571,40 @@ def raise_due_claims(work: Path, today: date, ticketed: dict[str, set[str]], oms
 
 
 def dispute_rejected(work: Path, today: date, oms: dict, notes: list[str], details: dict,
-                     paused: list[str] | None = None, unread: set[tuple] = frozenset()) -> None:
+                     paused: list[str] | None = None, unread: set[tuple] = frozenset()) -> bool:
     """Disputes on rejected claims of returns still not received (tickets.disputes), opened when
-    MYNTRA_SPF_DISPUTE=1, else counted. Never when a source was not read: a received return could look lost."""
+    MYNTRA_SPF_DISPUTE=1, else counted; "not picked by Myntra" rejections by the courier's tracking
+    (tickets.check_pickups). Never when a source was not read: a received return could look lost.
+    True when a TICKETS row got a PICKUP CHECK (the master is then built again)."""
     if paused:
-        return
+        return False
     from ..return_analysis.sources import myntra_portal
     from ..portals import myntra as mp
+    from .tickets import PICKUP_CHECK
     received = {k for k, v in oms.items() if "RECEIVED" in str(v).upper()}
     live = env("MYNTRA_SPF_DISPUTE") == "1"
     try:
-        due = tickets.disputes(work / MASTER_NAME, today, details, received | set(unread))
+        due, pick = tickets.disputes(work / MASTER_NAME, today, details, received | set(unread))
     except Exception as exc:  # noqa: BLE001 - the master still goes out
         log.exception("SPF disputes not worked out")
         notes.append(f"SPF disputes not worked out: {str(exc)[:100]}")
-        return
-    for account, ids in due.items():
+        return False
+    marked = False
+    for account in dict.fromkeys([*due, *pick]):
         try:
-            portal = myntra_portal(account) if live else None
-            notes[:0] = tickets.open_disputes(portal, account, ids, live)
+            # the pickup check reads the claim (its AWB) even when disputes are off
+            portal = myntra_portal(account) if live or pick.get(account) else None
+            if due.get(account):
+                notes[:0] = tickets.open_disputes(portal, account, due[account], live)
+            if pick.get(account):
+                notes[:0] = tickets.check_pickups(portal, account, pick[account], live)
+                marked = marked or any(d.get(PICKUP_CHECK) for d in pick[account])
             if portal:
                 mp.save_to_worker(env, portal.cookies(), account)
         except Exception as exc:  # noqa: BLE001 - the other accounts still go
             log.exception("%s SPF disputes failed", account)
             notes.append(f"{account} SPF disputes failed: {str(exc)[:80]}")
+    return marked
 
 
 def run_engine(work: Path, oms: dict | None = None, details: dict | None = None) -> None:
@@ -740,11 +750,11 @@ def run(args) -> int:
     # 3) SPF claims due today (policy timelines), raised on the portal; shown in the master at once
     sjit_out: dict[str, dict] = {}
     claims = raise_due_claims(work, today, ticketed, oms, notes, details, paused, unread, sjit, sjit_out)
-    dispute_rejected(work, today, oms, notes, details, paused, unread)
+    marked = dispute_rejected(work, today, oms, notes, details, paused, unread)
     for p in _files(inp) - after_engine:          # ticket files of these claims, for a rebuild
         (work / "claim_files" / p).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(inp / p, work / "claim_files" / p)
-    if oms or claims:
+    if oms or claims or marked:
         run_engine(work, oms, details)
     # the SJIT / FBM returns and claims: their own file, laid out like the PPMP master (owner, 25 Nov 2026), from
     # its final SJIT / FBM rows

@@ -19,7 +19,7 @@ import polars as pl
 
 from ultron.core.style import MOBILE, tidy
 
-from ..awb_tracker import CourierRegistry, Job, track_all
+from ..awb_tracker import Job, project_registry, track_all
 from ..core import clients, dashboard, telegram
 from ..core.app import run_bot
 from ..core.config import ROOT, csv_list, env, num, output_dir
@@ -247,12 +247,8 @@ def track_results(pairs: pl.DataFrame) -> list:
     jobs = [Job(a, p) for a, p in pairs.select("AWB", "Courier").iter_rows()]
     if not jobs:
         return []
-    cfg_path = ROOT / "tracking_config.json"
-    cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
-    if env("SHADOWFAX_TOKEN"):
-        cfg.setdefault("couriers", {}).setdefault("SHADOWFAX", {})["token"] = env("SHADOWFAX_TOKEN")
     log.info("Tracking %d AWBs (pickup not confirmed yet)", len(jobs))
-    return track_all(jobs, CourierRegistry(cfg), workers=num("TRACK_WORKERS", 8), progress=False)
+    return track_all(jobs, project_registry(), workers=num("TRACK_WORKERS", 8), progress=False)
 
 
 def track(pairs: pl.DataFrame):

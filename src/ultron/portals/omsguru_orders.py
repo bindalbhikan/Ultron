@@ -20,6 +20,8 @@ log = logging.getLogger(__name__)
 
 ORDER_DATE_RE = re.compile(r"Order Date\s+(\d{2}/\w{3}/\d{4} \d{2}:\d{2} [AP]M)")
 SLA_RE = re.compile(r"([A-Z][a-z]+ \d{1,2}, \d{4} \d{1,2}:\d{2}:\d{2} [AP]M)")
+# the line's pack log batch and its time, in the SKU cell: "Batch 2026-12-06-1 2026-12-06 09:25:06 AM"
+BATCH_RE = re.compile(r"Batch\s+\S+\s+(\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}:\d{2} [AP]M)")
 # The order list stops after ~10 pages (~3,000 lines) whatever the filter: a window that comes
 # back near it is read again in two halves.
 LIST_CAP = 2500
@@ -49,7 +51,7 @@ def channel_id(link) -> str:
 
 def _row(tr, sla_col: int) -> dict | None:
     """One order list line: day, time, channel id, order id, units, status, AWB, [(SKU, qty)],
-    order value (the line's Total, Rs), SLA; None for others."""
+    order value (the line's Total, Rs), SLA, packed (the Pack Log batch time); None for others."""
     tds = tr.children("td")
     if len(tds) <= max(sla_col, 6):
         return None
@@ -62,6 +64,7 @@ def _row(tr, sla_col: int) -> dict | None:
     sla = SLA_RE.search(text_of(tds[sla_col]))
     awb = re.search(r"AWB\s+(\S+)", text_of(tds[5]))
     skus = [(s.upper(), int(q)) for s, q in re.findall(r"SkuCode\s+(\S+).*?Qty\s+(\d+)", text_of(tds[3]))]
+    batch = BATCH_RE.search(text_of(tds[3]))
     total = re.search(r"Total\s+([\d,]+(?:\.\d+)?)", text_of(tds[2]))
     return {"day": ordered.date(), "ordered": ordered,
             "channel": channel_id(ch),
@@ -69,7 +72,8 @@ def _row(tr, sla_col: int) -> dict | None:
             "qty": sum(int(q) for q in re.findall(r"Qty\s+(\d+)", text_of(tds[3]))) or 1,
             "status": text_of(tds[4]), "awb": awb.group(1).upper() if awb else "", "skus": skus,
             "value": float(total.group(1).replace(",", "")) if total else 0.0,
-            "sla": datetime.strptime(sla.group(1), "%B %d, %Y %I:%M:%S %p") if sla else None}
+            "sla": datetime.strptime(sla.group(1), "%B %d, %Y %I:%M:%S %p") if sla else None,
+            "packed": datetime.strptime(batch.group(1), "%Y-%m-%d %I:%M:%S %p") if batch else None}
 
 
 def _read_window(client: OmsGuruClient, start: datetime, end: datetime, max_pages: int,

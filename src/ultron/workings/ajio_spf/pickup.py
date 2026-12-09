@@ -14,7 +14,6 @@ where the courier has nothing, AJIO's own 3PL Delivery Status decides.
 """
 from __future__ import annotations
 
-import json
 import logging
 import re
 from copy import copy
@@ -23,9 +22,9 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from ..awb_tracker import CourierRegistry, Job, track_all
+from ..awb_tracker import Job, project_registry, track_all
 from ..awb_tracker import models as m
-from ..core.config import ROOT, env
+from ..core.config import ROOT
 from . import claims, master_engine
 
 log = logging.getLogger(__name__)
@@ -122,10 +121,7 @@ def check(path: Path, workers: int = 8) -> dict:
             if awb and awb not in seen and not done:
                 seen.add(awb)
                 jobs.append(Job(awb, claims.txt(r.get(carrier_col))))
-    cfg = json.loads(CONFIG.read_text(encoding="utf-8")) if CONFIG.exists() else {}
-    if env("SHADOWFAX_TOKEN"):
-        cfg.setdefault("couriers", {}).setdefault("SHADOWFAX", {})["token"] = env("SHADOWFAX_TOKEN")
-    results = {r.awb: r for r in track_all(jobs, CourierRegistry(cfg), workers=workers, progress=False)}
+    results = {r.awb: r for r in track_all(jobs, project_registry(), workers=workers, progress=False)}
 
     wb = load_workbook(path)
     counts = {"tracked": len(results), PICKED: 0, NOT_PICKED: 0, CANCELLED: 0, FAILED: 0, NO_TRACKING: 0}

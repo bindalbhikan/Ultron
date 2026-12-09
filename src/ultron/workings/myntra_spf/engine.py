@@ -2538,6 +2538,7 @@ def write_master(data):
     log = input_log()
     old_tickets = read_old_tickets()
     ticket_compensation(data, old_tickets)
+    ticket_not_picked(data, old_tickets)
     for rec in [r for name in SHEETS for r in data.get(name, []) + PARKED.get(name, [])]:
         rec['_calc'] = row_values(rec)        # each formula's value, saved with it
     wb = xlsxwriter.Workbook(MASTER, {'constant_memory': True,
@@ -2637,6 +2638,26 @@ def ticket_compensation(data, old_tickets=()):
             n += 1
     if n:
         print('  %d rows: SPF PAID from the claim compensation (TICKETS)' % n)
+
+
+def ticket_not_picked(data, old_tickets=()):
+    """A claim rejected as "Item not picked by Myntra" whose courier tracking shows no pickup (TICKETS
+    PICKUP CHECK, tickets.check_pickups) never left us: its row's empty MANUAL RETURN STATUS reads
+    "Return Received (Not picked by Myntra)" (owner, 9 Dec 2026), so it counts as received."""
+    from .tickets import NOT_PICKED_MARK, NOT_PICKED_STATUS, PICKUP_CHECK
+    olis = set()
+    for d in list(old_tickets) + list(TICKET_DETAILS):
+        if str(d.get(PICKUP_CHECK) or '').startswith(NOT_PICKED_MARK):
+            oli = str(d.get('ORDER LINE ID') or '').strip()
+            olis.add(oli[:-2] if oli.endswith('.0') else oli)
+    n = 0
+    for rec in [r for name in SHEETS for r in data.get(name, []) + PARKED.get(name, [])]:
+        oli = str(rec.get('order_line_id') or '').strip()
+        if (oli[:-2] if oli.endswith('.0') else oli) in olis and _blank(rec.get('MANUAL RETURN STATUS')):
+            rec['MANUAL RETURN STATUS'] = NOT_PICKED_STATUS
+            n += 1
+    if n:
+        print('  %d rows: %s (TICKETS PICKUP CHECK)' % (n, NOT_PICKED_STATUS))
 
 
 def read_old_tickets():

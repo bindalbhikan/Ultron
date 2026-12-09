@@ -32,7 +32,7 @@ FOLDER = "READY STOCK ORDER TRACKING"
 MASTER = "READY STOCK MASTER SHEET.xlsx"
 ORDERS = "ORDER SHEET.xlsx"
 HEAD = ["DATE", "PACKLOG DATE", "PORTAL", "ORDER ID", "SKU", "QTY", "STATUS", "REMARK"]
-# DATE: order date and time (owner, 8 Dec 2026); PACKLOG DATE: OMSGuru's SLA, the pack-by time (owner, 9 Dec 2026)
+# DATE: order date and time (owner, 8 Dec 2026); PACKLOG DATE: the time OMSGuru's Pack Log batch was made (owner, 9 Dec 2026)
 ADDED = {"PACKLOG DATE"}            # a column added later: a sheet written before it gets it blank
 FIRST_DAY = date(2026, 12, 1)       # the owner's start (8 Dec 2026)
 SHOW_SKUS = 10                      # more new-order SKUs than this go to Telegram as a sheet (owner, 8 Dec 2026)
@@ -118,10 +118,10 @@ def ready_lines(lines: list[dict], skus: dict[str, str], portals: dict[str, str]
             key = (norm(r["order"]), sku)
             row = out.get(key)
             if row is None:
-                out[key] = [r["ordered"], r.get("sla") or "", portals.get(r["channel"], r["channel"]), r["order"], sku, qty, r["status"]]
+                out[key] = [r["ordered"], r.get("packed") or "", portals.get(r["channel"], r["channel"]), r["order"], sku, qty, r["status"]]
             else:
                 row[5] += qty
-                row[1] = row[1] or r.get("sla") or ""
+                row[1] = row[1] or r.get("packed") or ""
                 if r["status"] and r["status"] not in row[6].split(" / "):
                     row[6] = f"{row[6]} / {r['status']}" if row[6] else r["status"]
     return out
@@ -148,7 +148,7 @@ def merge(names: list[str], sheets: dict[str, list[list]], found: dict[tuple[str
         if row is not None:
             changed += str(row[6] or "") != new[6]
             row[0], row[5], row[6] = new[0], new[5], new[6]   # DATE: the order time (rows from before had only the day)
-            row[1] = new[1] or row[1]                          # PACKLOG DATE: OMSGuru's, else what the row had
+            row[1] = new[1]                                    # PACKLOG DATE: OMSGuru's, blank until packed
             continue
         name = month_sheet(new[0])
         if name not in sheets:

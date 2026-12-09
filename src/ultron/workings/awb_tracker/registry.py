@@ -27,10 +27,24 @@ AWB_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^VL\d{10,}$", re.I), "VALMO"),
     (re.compile(r"^(SF|R)\w{8,}$", re.I), "SHADOWFAX"),
     (re.compile(r"^SDLC\d{6,}$", re.I), "EKART"),
+    # Myntra's own forward AWBs handed to Ekart (MYSP1465289997, 9 Dec 2026; MYSC / MYEC / MYEP are not on Ekart)
+    (re.compile(r"^MYSP\d{8,}$", re.I), "EKART"),
     (re.compile(r"^\d{11}$"), "BLUEDART"),
     (re.compile(r"^1950\d{11}$"), "DELHIVERY"),
     (re.compile(r"^\d{13,14}$"), "XPRESSBEES"),
 ]
+
+
+def project_registry() -> "CourierRegistry":
+    """The registry with the project's tracking_config.json and the SHADOWFAX_TOKEN secret: the one
+    place every working builds its tracker from."""
+    import json
+    from ..core.config import ROOT, env
+    path = ROOT / "tracking_config.json"
+    cfg = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if env("SHADOWFAX_TOKEN"):
+        cfg.setdefault("couriers", {}).setdefault("SHADOWFAX", {})["token"] = env("SHADOWFAX_TOKEN")
+    return CourierRegistry(cfg)
 
 
 def normalize_name(name: Any) -> str:

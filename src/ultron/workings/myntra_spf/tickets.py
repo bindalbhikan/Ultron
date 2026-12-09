@@ -74,7 +74,14 @@ DETAIL_SHEET = "TICKETS"
 DETAIL_COLS = ["ACCOUNT", "TICKET ID", "ORDER LINE ID", "RETURN ID", "ORDER ID", "CATEGORY", "STATUS",
                "NEEDS OUR REPLY", "CREATED", "LAST UPDATED", "STATUS HISTORY", "REASON", "COMPENSATION",
                "UTR", "PAYMENT INITIATED", "DESCRIPTION", "SUPPORT TICKET", "REPLIES", "LAST REPLY BY",
-               "LAST REPLY AT", "LAST REPLY"]
+               "LAST REPLY AT", "LAST REPLY", "PICKUP CHECK"]
+# "Not picked by Myntra" rejections: the claim's forward AWB tracked on the courier's site (owner, 9 Dec 2026)
+PICKUP_CHECK = "PICKUP CHECK"
+NOT_PICKED_REJECT = re.compile(r"not_picked", re.I)
+PICKED_MARK = "PICKED UP"
+NOT_PICKED_MARK = "NOT PICKED BY MYNTRA"
+# MANUAL RETURN STATUS of its master row: the parcel never left us, so it counts as received
+NOT_PICKED_STATUS = "Return Received (Not picked by Myntra)"
 FINAL_STATUSES = {"REJECT", "PAYMENT_COMPLETED", "CLOSED"}
 AWAITING_US = "AWAITING_SELLER_RESPONSE"
 IST = timedelta(hours=5, minutes=30)
@@ -455,6 +462,8 @@ def dispute_due(row: dict, master: dict | None, today: date) -> bool:
     from .pipeline import not_worked, resolved
     if row.get("STATUS") != "REJECT" or master is None or SUPERSEDED.search(str(row.get("REASON") or "")):
         return False
+    if NOT_PICKED_REJECT.search(str(row.get("REASON") or "")):
+        return False                                  # the courier's tracking decides (pickup_due)
     if not_worked(master) or resolved(master) or str(master.get("RETURN POD") or "").strip().upper() == "YES":
         return False
     if row.get("CATEGORY") == CATEGORY_NAME[DELAYED] and env("MYNTRA_SPF_DISPUTE_DELAYED") != "1":
@@ -469,20 +478,100 @@ def dispute_due(row: dict, master: dict | None, today: date) -> bool:
     return (today - updated).days >= wait
 
 
-def disputes(path: Path, today: date, details: dict[str, list[dict]], skip: set[tuple] = frozenset()) -> dict[str, list[str]]:
-    """account -> ticket ids to dispute. skip: (order_line_id, return_id) keys known to be received."""
+def pickup_due(row: dict, master: dict | None) -> bool:
+    """A claim rejected as "Item not picked by Myntra" whose courier tracking is not checked yet. Its order
+    line is often not on the master at all (no pickup, no return): then only the ticket decides."""
+    from .pipeline import not_worked, resolved
+    if row.get("STATUS") != "REJECT" or not NOT_PICKED_REJECT.search(str(row.get("REASON") or "")):
+        return False
+    if row.get(PICKUP_CHECK) or row.get("SUPPORT TICKET"):
+        return False
+    return master is None or not (not_worked(master) or resolved(master))
+
+
+def disputes(path: Path, today: date, details: dict[str, list[dict]], skip: set[tuple] = frozenset()
+             ) -> tuple[dict[str, list[str]], dict[str, list[dict]]]:
+    """(account -> ticket ids to dispute, account -> TICKETS rows whose pickup is to be tracked).
+    skip: (order_line_id, return_id) keys known to be received."""
     from openpyxl import load_workbook
     from .engine import SHEETS, master_rows, norm
     wb = load_workbook(path, read_only=True)
     out: dict[str, list[str]] = {}
+    pick: dict[str, list[dict]] = {}
     for name in SHEETS:
         rows = {norm(r.get("order_line_id")): r for r in master_rows(wb, name)
                 if (norm(r.get("order_line_id")), norm(r.get("return_id"))) not in skip}
         due = [d["TICKET ID"] for d in details.get(name, []) if dispute_due(d, rows.get(norm(d.get("ORDER LINE ID"))), today)]
         if due:
             out[name] = due
+        check = [d for d in details.get(name, []) if pickup_due(d, rows.get(norm(d.get("ORDER LINE ID"))))]
+        if check:
+            pick[name] = check
     wb.close()
-    return out
+    return out, pick
+
+
+def track_pickup(awb: str) -> tuple[str, str]:
+    """(PICKED_MARK / NOT_PICKED_MARK / "" when the courier has no tracking, the evidence). Picked only on
+    the courier's own pickup scan ("PickupReceived" / "pickup from seller"); an RTO after "NotPicked" scans
+    is no pickup (MYSP1465289997)."""
+    from ..ajio_tat.tat_engine import PICKUP_SCAN
+    from ..awb_tracker import Job, project_registry, track_all
+    res = next(iter(track_all([Job(awb)], project_registry(), workers=1, progress=False)), None)
+    if res is None or not res.ok or not res.events:
+        return "", (res.error if res else "") or "no tracking"
+    for ev in sorted(res.events, key=lambda e: e.timestamp or ""):
+        if re.search(PICKUP_SCAN, ev.status or "", re.I):
+            when = (ev.timestamp or "")[:16].replace("T", " ")
+            return PICKED_MARK, f"{ev.status} on {when}" + (f" ({ev.location})" if ev.location else "")
+    return NOT_PICKED_MARK, f"no pickup scan, last: {res.status_raw}"
+
+
+def pickup_dispute_text(awb: str, evidence: str) -> str:
+    return (f"Hi Team, the courier tracking of AWB {awb} shows the shipment was picked up from us: {evidence}. "
+            "It was picked by Myntra's courier and has not been received back at our warehouse. "
+            "Kindly re-check the tracking and approve the claim.")
+
+
+def check_pickups(portal, account: str, rows: list[dict], live: bool) -> list[str]:
+    """Track each "not picked by Myntra" claim's forward AWB (the claim's trackingId): picked up -> the
+    dispute opened with the tracking in its comment (live); no pickup -> PICKUP CHECK NOT PICKED BY MYNTRA
+    on the row, no dispute (its master row then reads Return Received); no tracking -> left, named.
+    The rows get PICKUP CHECK filled. Lines for the report."""
+    picked, not_picked, unknown, failed = [], [], [], []
+    for d in rows:
+        tid = d.get("TICKET ID")
+        try:
+            claim = portal.spf_claim(tid)
+            awb = str(claim.get("trackingId") or "").strip()
+            if claim.get("status") != "REJECT" or claim.get("fwTicketId"):
+                continue
+            verdict, evidence = track_pickup(awb) if awb else ("", "no AWB on the claim")
+            if verdict == PICKED_MARK:
+                if live:
+                    portal.spf_dispute(claim, pickup_dispute_text(awb, evidence))
+                    time.sleep(1.2)
+                    d[PICKUP_CHECK] = f"{PICKED_MARK} - disputed ({evidence})"[:300]
+                picked.append(str(tid))
+            elif verdict == NOT_PICKED_MARK:
+                d[PICKUP_CHECK] = f"{NOT_PICKED_MARK} ({awb}: {evidence})"[:300]
+                not_picked.append(str(tid))
+            else:
+                unknown.append(f"{tid} ({awb or '-'}: {evidence[:40]})")
+        except Exception as exc:  # noqa: BLE001 - the next ticket still goes
+            log.warning("%s SPF %s pickup check failed: %s", account, tid, exc)
+            failed.append(str(tid))
+    lines = []
+    if picked:
+        lines.append(f"{account} SPF not-picked rejections: {len(picked)} picked up per tracking, "
+                     f"{'disputed' if live else 'would dispute (MYNTRA_SPF_DISPUTE is off)'}: {', '.join(picked[:20])}")
+    if not_picked:
+        lines.append(f"{account} SPF not-picked rejections: {len(not_picked)} really not picked, left, marked "
+                     f"{NOT_PICKED_STATUS}: {', '.join(not_picked[:20])}")
+    if unknown or failed:
+        lines.append(f"{account} SPF not-picked rejections not checked (no tracking / failed): "
+                     + ", ".join((unknown + failed)[:20]))
+    return lines
 
 
 def open_disputes(portal, account: str, ids: list[str], live: bool) -> list[str]:
@@ -598,6 +687,9 @@ def ticket_details(portal, account: str, rows: list[dict], cached: dict[str, dic
 
     with ThreadPoolExecutor(max_workers=num("MYNTRA_SPF_DETAIL_WORKERS", 6)) as pool:
         for row in pool.map(one, todo[:cap]):
+            check = (cached.get(row["TICKET ID"]) or {}).get(PICKUP_CHECK)
+            if check and not row.get(PICKUP_CHECK):
+                row[PICKUP_CHECK] = check           # our own finding, not on the portal
             out[row["TICKET ID"]] = row
     for t in todo[cap:]:
         out[str(t["ticketId"])] = cached.get(str(t["ticketId"])) or detail_row(account, t, {}, [])
