@@ -2,9 +2,13 @@
 
 Learned from the owner's capture of 8 Dec 2026 (home, product listing ads, campaigns, additional
 reports, invoices, PLA credit, release orders, transaction log, users). Field-level detail of every
-call: `api/spectrum-advertising-api.myntra.com.md`. Not used by any working yet.
+call: `api/spectrum-advertising-api.myntra.com.md`. Used by `myntra-ads` (`docs/bots/myntra-ads.md`, since 9 Dec 2026):
+summary, report views, wallet, action cards; how a working uses them: `docs/PORTALS.md` (Myntra Ads).
 
 ## Login and account
+
+- **Bots do not sign in** (9 Dec 2026): Myntra refused Patchright headless (HTTP/2 error) and the plain-HTTP login
+  POST hung; the owner's cookies are used instead (`docs/PORTALS.md`). The steps below are how the browser signs in.
 
 - UI `https://advertising.myntra.com/ad-user/...`, API `https://spectrum-advertising-api.myntra.com/api/...`.
 - A separate Myntra ads login (one email login per brand ad account), **not** the partner portal
@@ -55,7 +59,7 @@ Placements seen: Top of Search, Rest of Search, Home, PDP, Top of Search MNow, R
 editing a campaign / ad group / bid / budget (`/ad-user/manage-campaign/create`; the save calls were
 not in this capture).
 
-## Reports these calls make possible (ideas, none built — `docs/plan.md` W9)
+## Reports these calls make possible (1-3 built in `myntra-ads`, 4-5 open — `docs/plan.md` W9)
 
 1. **Daily ads summary** (getSummary per day): spend, revenue, ROI, units, CTR, CPC per brand account,
    yesterday vs 7-day average; alert on ROI drop or spend with no sale.

@@ -1,6 +1,6 @@
 # Project context — BINDAL EXPORTS report bots
 
-<!-- AUTO:synced -->Last synced with the code: 2026-12-08.<!-- /AUTO:synced -->
+<!-- AUTO:synced -->Last synced with the code: 2026-12-09.<!-- /AUTO:synced -->
 Owner: Bhikan (GitHub `bindalbhikan`, commit author
 `bhikan.serein@gmail.com`). Every bot reports to Telegram **@bindal_exports_bot**.
 
@@ -37,6 +37,7 @@ Generated from `run.py`, the workflows, the work schedule (`TASKS`) and `docs/bo
 | master-sheet | `python run.py master-sheet` | MasterSheet | `master-sheet.yml` MasterSheet from OMSGuru | 1:00 AM daily | `docs/bots/master-sheet.md` |
 | mis | `python run.py mis` | Monthly MIS | `mis.yml` Monthly MIS | 11:00 AM monthly (2nd) | `docs/bots/mis.md` |
 | morning | `python run.py morning` | Morning report | `morning.yml` Morning report | 9:30 AM daily | `docs/bots/morning.md` |
+| myntra-ads | `python run.py myntra-ads` | Myntra Ads report | `myntra-ads.yml` Myntra Ads report | 11:00 AM daily | `docs/bots/myntra-ads.md` |
 | myntra-calc | `python run.py myntra-calc` | Myntra calculator | `myntra-calc.yml` Myntra calculator | 2:00 AM daily | `docs/bots/myntra-calc.md` |
 | myntra-grouping | `python run.py myntra-grouping` | Myntra colour grouping | `myntra-grouping.yml` Myntra colour grouping | 12:00 PM every 3 days; 8:00 PM daily | `docs/bots/myntra-grouping.md` |
 | myntra-history | `python run.py myntra-history` | Myntra order + return history | `myntra-history.yml` Myntra order + return history | by hand only: Menu > Myntra > Order + return history | `docs/bots/myntra-history.md` |

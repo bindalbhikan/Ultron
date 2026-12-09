@@ -54,6 +54,8 @@ const COMMANDS = {
                    inputs: oneDate("date", "/myntrareports or /myntrareports YYYY-MM-DD") },
   myntrazerotd: { workflow: "myntra-zero-td.yml", icon: "🏷", name: "Myntra zero TD", portal: "myntra", minutes: 3, office: true,
                   examples: ["/myntrazerotd"], inputs: none("/myntrazerotd") },
+  myntraads: { workflow: "myntra-ads.yml", icon: "📣", name: "Myntra Ads report", portal: "myntra", chat: true, minutes: 3,
+                examples: ["/myntraads"], inputs: none("/myntraads") },
   myntratat: { workflow: "myntra-tat.yml", icon: "🚚", name: "Myntra courier scorecard", portal: "myntra", minutes: 3,
                examples: ["/myntratat"], inputs: none("/myntratat") },
   // Flipkart
@@ -251,6 +253,9 @@ const SCHEDULE = [
   // 11 AM: Myntra courier OTPs; 11:40 AM: the OTPs again for
   // couriers that had no trip yet at 11 (sent only when a new code came)
   { ist: "11:00 AM daily", cron: "30 5 * * *", cmd: "myntraotp" },
+  // Myntra Ads: spend / revenue / ROI per account, campaign and style (owner, 9 Dec 2026); Myntra's ad revenue
+  // for the day before is updated by early morning
+  { ist: "11:00 AM daily", cron: "30 5 * * *", cmd: "myntraads" },
   { ist: "9:30 AM daily", cron: "0 4 * * *", cmd: "myntrareports" },
   // 12:30 PM: once more only when today's run did not succeed (owner, 23 Nov 2026: Myntra's FMCC data was a day
   // late and its report server refused): the reports already made are reused, only the missing ones are asked for
@@ -339,7 +344,7 @@ const SCREENS = {
       [["🚚 Courier scorecard", "r:myntratat"], ["🔑 Login check", "a:mlogin"]],
       [["📈 Orders yesterday", "a:myn_orders"], ["🏷 Zero TD", "r:myntrazerotd"]],
       [["🎨 Colour grouping", "m:grouping"], ["🗄 Order + return history", "c:myntrahistory"]],
-      [["🧮 Calculator (TP ↔ SP)", "r:mycalc"]],
+      [["🧮 Calculator (TP ↔ SP)", "r:mycalc"], ["📣 Ads report", "r:myntraads"]],
       back(),
     ],
   },
@@ -844,7 +849,7 @@ async function statusText(env) {
 
 // The bots' latest numbers for the dashboard, stored in KV under their key.
 const DASH_KEYS = new Set(["sale", "sale_today", "vms", "vms_erp", "ajio_tat", "ajio_spf",
-                           "returns", "returns_year", "myntra_spf", "ajio_ads", "run_sale", "run_vms", "run_ajio_tat", "run_ajio_spf", "run_returns", "run_myntra_spf", "run_ajio_ads"]);
+                           "returns", "returns_year", "myntra_spf", "ajio_ads", "myntra_ads", "run_sale", "run_vms", "run_ajio_tat", "run_ajio_spf", "run_returns", "run_myntra_spf", "run_ajio_ads", "run_myntra_ads"]);
 
 async function pushDashboard(request, env, key) {
   const token = env.DASHBOARD_TOKEN || "";
@@ -910,7 +915,8 @@ async function readMyntraSession(request, env) {
 
 // A portal login token a bot run keeps between runs (Slikk: SMS-code login, token for 15 days; portals/slikk.py).
 // DASHBOARD_TOKEN, POST; ?portal= one of PORTAL_TOKENS. Saved quietly: a token is never sent to a chat.
-const PORTAL_TOKENS = { slikk: "slikk_token" };
+// myntra_ads: the owner's Myntra Ads login cookies ({cookie}), renewed by each run (portals/myntra_ads.py).
+const PORTAL_TOKENS = { slikk: "slikk_token", myntra_ads: "myntra_ads_session" };
 const portalTokenKey = (request) => PORTAL_TOKENS[new URL(request.url).searchParams.get("portal") || ""];
 
 async function savePortalToken(request, env) {
@@ -920,7 +926,8 @@ async function savePortalToken(request, env) {
   const body = await request.text();
   if (body.length > 20_000) return new Response("too large", { status: 413 });
   try {
-    if (!JSON.parse(body).accessToken) return new Response("no accessToken", { status: 400 });
+    const data = JSON.parse(body);
+    if (!data.accessToken && !data.cookie) return new Response("no accessToken / cookie", { status: 400 });
   } catch {
     return new Response("not JSON", { status: 400 });
   }

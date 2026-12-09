@@ -187,6 +187,21 @@ here is a secret. Each section ends with the lessons that cost a run to learn.
   D+1 window), so the sale report reads one day more on each side and counts by `order_date`. Only completed sales:
   no cancel or return field. `&brand_data=true&download=true` gives the same as CSV (the portal's Export).
 
+## Myntra Ads (Mint Advantage) — `portals/myntra_ads.py`
+
+* `advertising.myntra.com`, API `spectrum-advertising-api.myntra.com/api` (`myntra-ads`). Login = the owner's own
+  sign-in cookies (`erp.at`, `erp.rt`, `session`, `_xsrf`; 30 days from the last use), saved with
+  `scripts/myntra/myntra_ads_session.py` to the worker (KV `myntra_ads_session`). Myntra refuses a bot's sign-in
+  (headless browser: HTTP/2 error; plain HTTP: the login POST hangs; 9 Dec 2026): never worked around.
+* Headers: `x-myntra-app-name: mintadvantage`, `X-Requested-With`, and on every `/mint/` call `ad-account-id` (AA…)
+  + `business-account-id` (BA…): without them HTTP 403. The ids come from `GET /boot/mintadvantage`
+  (`user.teams[].values`), which also renews the cookies (Set-Cookie).
+* Reporting: `POST /mint/reporting/getSummary` (per day), `getReport` with `report_view` CAMPAIGN / DAILY /
+  PLACEMENT / ADGROUP (`campaign_id`) / STYLE (`campaign_id`, `ad_group_id`), `page_size` 50. Dates = epoch ms of the
+  IST day (start 00:00:00.000, end 23:59:59.999). Units / revenue / roi of campaigns, ad groups and styles are
+  `{direct, indirect, total}`; summary metrics are plain (some as text). The additional-report CSVs stop at 1,000 rows.
+* Any 401 / 403 "Forbidden:Unauthorized" = the login ended. Fields and other calls: `docs/knowledge/myntra-ads.md`.
+
 ## Flipkart NXT Insights
 
 * `POST /napi/metrics/search` with `x-view-name: sell_more_aggregated_groupby_view`: gross, cancellation (it holds RTO too) and return units and amounts by order date, pivoted by state; this is the NXT Insights > Earn More screen (`FlipkartClient.earn_more`). `gross_units`, `gross_amount`, `cancellation_units`, `cancellation_amount`, `return_units`, `return_amount`; net = gross less both. Interval `MONTHLY` for a whole month gives the screen's exact figures from Nov-25 on (Aug-26 checked); `DAILY` has no data before May-26 and differs a little. Its rupees run above every price column of the tax Sales Report (not explained).

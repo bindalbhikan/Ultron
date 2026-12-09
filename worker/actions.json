@@ -426,6 +426,14 @@
       }
     }
   },
+  "myntraads": {
+    "workflow": "myntra-ads.yml",
+    "inputs": [],
+    "about": "Myntra Ads report now: spend, ad revenue, ROI per account, campaign, placement and style (last 30 days), with pause / boost lists. no inputs",
+    "auto": true,
+    "chat": true,
+    "fields": {}
+  },
   "fkprice": {
     "workflow": "flipkart-price.yml",
     "inputs": [

@@ -156,7 +156,7 @@
     <button class="tab" role="tab" data-tab="spf" aria-selected="false" title="AJIO SPF">🧾 AJIO SPF</button>
     <button class="tab" role="tab" data-tab="mspf" aria-selected="false" title="Myntra SPF">🧾 Myntra SPF</button>
     <button class="tab" role="tab" data-tab="ret" aria-selected="false" title="Return analysis">↩️ Returns</button>
-    <button class="tab" role="tab" data-tab="ads" aria-selected="false" title="AJIO ads / TOT gap">📣 Ads</button>
+    <button class="tab" role="tab" data-tab="ads" aria-selected="false" title="Myntra Ads, AJIO ads / TOT gap">📣 Ads</button>
   </nav>
 
   <main>
@@ -373,7 +373,7 @@ function renderTop() {
   $("#kpis").innerHTML = k.join("");
 
   const bots = [["sale", "Sale"], ["vms", "VMS"], ["ajio_tat", "AJIO TAT"], ["ajio_spf", "AJIO SPF"],
-                ["myntra_spf", "Myntra SPF"], ["returns", "Returns"], ["ajio_ads", "AJIO Ads"]];
+                ["myntra_spf", "Myntra SPF"], ["returns", "Returns"], ["ajio_ads", "AJIO Ads"], ["myntra_ads", "Myntra Ads"]];
   $("#runs").innerHTML = bots.map(([key, name]) => {
     const r = DATA["run_" + key];
     if (!r) return `<span class="run"><i class="dot" style="background:${css("--axis")}"></i>${name} · no run yet</span>`;
@@ -701,16 +701,34 @@ function renderMspf() {
   el.querySelectorAll("[data-macc]").forEach((b) => (b.onclick = () => { mspfAccount = b.dataset.macc; renderMspf(); }));
 }
 
+// ------------------------------------------------------------------ Myntra Ads (myntra-ads, daily)
+function myntraAdsCards() {
+  const m = DATA.myntra_ads;
+  if (!m || !m.accounts?.length) return "";
+  const row = (label, r, fresh = true) => `<tr><td>${label}</td><td class="num">${rs(r.SPEND)}</td>
+    <td class="num">${fresh && r.REVENUE != null ? rs(r.REVENUE) : "—"}</td><td class="num">${fresh && r.ROI != null ? r.ROI.toFixed(2) : "—"}</td>
+    <td class="num">${r.UNITS ?? "—"}</td></tr>`;
+  const st = m.styles || {};
+  return m.accounts.map((a) => card(`Myntra Ads · ${esc(a.name)}`, `Yesterday ${dshort(m.date)} · ad revenue is Myntra's attributed revenue`,
+    `<table><thead><tr><th></th><th class="num">Spend</th><th class="num">Revenue</th><th class="num">ROI</th><th class="num">Units</th></tr></thead><tbody>
+     ${row("Yesterday", a.yesterday, a.fresh)}${row("Last 7 days", a.week)}${row("Month to date", a.month)}</tbody></table>
+     ${a.wallet != null ? `<p class="hint" style="margin-top:10px">Wallet ${rs(a.wallet)} · PLA credit ${rs(a.pla_credit)}</p>` : ""}`)).join("") +
+    card("Myntra Ads · styles, last 30 days", `${st.total ?? 0} styles advertised`,
+      `<table><tbody><tr><td>No sale (pause)</td><td class="num">${st.pause ?? 0} · ${rs(st.pause_spend ?? 0)}</td></tr>
+       <tr><td>Low ROI (check)</td><td class="num">${st.low_roi ?? 0}</td></tr><tr><td>High ROI (boost)</td><td class="num">${st.boost ?? 0}</td></tr></tbody></table>
+       ${(m.checks || []).length ? `<p class="hint" style="margin-top:10px">Left out: ${m.checks.map(esc).join("; ")}</p>` : ""}`);
+}
+
 // ------------------------------------------------------------------ AJIO ads / TOT gap
 function renderAds() {
-  const el = $("#tab-ads"), ads = DATA.ajio_ads;
-  if (!ads || !ads.months?.length) { el.innerHTML = empty("AJIO ads / TOT gap"); return; }
+  const el = $("#tab-ads"), ads = DATA.ajio_ads, myn = myntraAdsCards();
+  if (!ads || !ads.months?.length) { el.className = "grid two"; el.innerHTML = myn + empty("AJIO ads / TOT gap"); return; }
   const rows = ads.months;
   const posted = rows.filter((r) => r.total != null);
   const g4 = posted.reduce((a, r) => a + r.g4, 0), mkt = posted.reduce((a, r) => a + r.total, 0);
   const pcts = posted.map((r) => r.pct);
   el.className = "grid two";
-  el.innerHTML =
+  el.innerHTML = myn +
     card("G4 amount by month", `SRM statement ${dshort(ads.from)} – ${dshort(ads.to)} · by document month`, `<div class="chart" id="c-ads"></div>`) +
     card("Months with a posted charge", "Marketing charge (incl. assumed 18% GST) against G4",
       `<table><tbody><tr><td>G4</td><td class="num">${rs(g4)}</td></tr><tr><td>Marketing / ads</td><td class="num">${rs(mkt)}</td></tr>

@@ -1,0 +1,35 @@
+# Myntra Ads report — `python run.py myntra-ads`
+
+**When**: 11:00 AM daily. On demand: `/myntraads` (Telegram, Myntra menu "📣 Ads report"), the app's controls.
+
+**Result**: `AGENT WORK/MYNTRA ADS/MYNTRA ADS REPORT.xlsx` (replaced each run), a Telegram summary with the Excel,
+and the dashboard's Ads tab (`myntra_ads`). Read only: nothing is changed on Myntra.
+
+* Source: the Myntra Ads API (`portals/myntra_ads.py`, calls in `docs/knowledge/myntra-ads.md`), on the owner's
+  saved login. Every ad account the login opens (boot call `user.teams`) that spent in the last 30 days.
+* Sheets:
+  * `SUMMARY`: per account yesterday, last 7 days, month to date (SPEND, REVENUE, ROI, UNITS, IMPRESSIONS, CLICKS,
+    CTR %, CPC, CVR %), and the wallet (paid release-order balance, free PLA credit).
+  * `DAILY`: per account and day (summary call), the last 30 days or since the 1st, whichever is longer.
+  * `STYLES`: per account and style (Myntra style id), last 30 days, summed over its campaigns, with BRAND and
+    MASTER STYLE CODE from the one SKU master (MasterSheet `MYNTRA STYLE ID`), and `ACTION`:
+    `PAUSE: no sale` (spend from `MYNTRA_ADS_NO_SALE_SPEND`, default 300, and 0 units), `CHECK: low ROI`
+    (that spend and ROI under `MYNTRA_ADS_MIN_ROI`, default 2), `BOOST: high ROI` (ROI from `MYNTRA_ADS_GOOD_ROI`,
+    default 6, with 2+ units). The three are repository variables; ROI = ad revenue / spend.
+  * `CAMPAIGNS`, `PLACEMENTS`: last 30 days, with status. `CHECKS`: notes and what was left out.
+* Ratios (ROI, CTR, CPC, CVR) are worked out from the sums, never averaged.
+* Ad revenue is Myntra's attributed revenue (direct + indirect units of the ad clicks, by order date), not the net
+  sale: it is not compared with the sale reports.
+* Checks (data is never wrong): a campaign whose styles do not add up to its spend (within ₹1) is left out of
+  `STYLES` and named; campaigns that do not add up to the account's spend are named; yesterday's revenue and ROI
+  are shown only when Myntra's revenue data is updated past the end of yesterday (`last_updated_revenue_metrics`),
+  else "-" and named. The style view is paged and adds up; the downloadable "consolidated product report" is
+  not used: it stops at 1,000 rows (a month's file was cut, 9 Dec 2026).
+* Login: Myntra refuses a bot's own sign-in and it is never worked around. The owner signs in on
+  advertising.myntra.com in Chrome once, copies the Cookie header of a `spectrum-advertising-api` request, and runs
+  `python scripts/myntra/myntra_ads_session.py` (from `scripts/myntra/ads.txt` or the clipboard). It goes to the
+  worker (KV `myntra_ads_session`, `/api/portal-token?portal=myntra_ads`); each run renews it (boot call) and saves
+  it back, so it lasts while the bot runs (30 days from the last use). An ended login (HTTP 403
+  "Forbidden:Unauthorized") fails the run with a Telegram message asking for a new one. The bot never signs out.
+* First run 9 Dec 2026 (local, test): 1 of 3 ad accounts with spend, 449 styles (all matched in the MasterSheet),
+  30-day spend ₹75,472 = the account summary, styles = campaigns.
