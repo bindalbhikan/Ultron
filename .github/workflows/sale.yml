@@ -58,6 +58,10 @@ jobs:
       FBF_LOCATIONS: ${{ vars.FBF_LOCATIONS }}
       SALE_REPORT_DAYS: ${{ vars.SALE_REPORT_DAYS }}
       MYNTRA_OTP_SHEET_ID: ${{ vars.MYNTRA_OTP_SHEET_ID }}
+      # CANCEL of the OMS blocks from the ERP's GR GRN Report (sale/erp_cancel.py)
+      ERP_USERNAME: ${{ secrets.ERP_USERNAME }}
+      ERP_PASSWORD: ${{ secrets.ERP_PASSWORD }}
+      ERP_USER_TOKEN: ${{ secrets.ERP_USER_TOKEN }}
       # Slikk (portals/slikk.py): login by SMS code, read from the Phone OTP sheet's SMS tab
       SLIKK_MOBILE: ${{ secrets.SLIKK_MOBILE }}
       SMS_SHEET_ID: ${{ vars.SMS_SHEET_ID }}

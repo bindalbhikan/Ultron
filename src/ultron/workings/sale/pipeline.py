@@ -10,6 +10,9 @@ What is written for each report day:
         when no report covers the day, its cells stay blank and the report names the day (never a 0)
   RETURN: the RETURN rows of the team's Daily OTP sheet (MYNTRA_OTP_SHEET_ID), summed per day and block,
         written into blank (or 0) RETURN cells only: a number already there (typed by hand) is kept (returns.py)
+  CANCEL of the OMS blocks: the ERP's cancelled pieces (GR GRN Report, Stock Type "Cancel") by the date written in
+        Trans. Remarks, not the voucher date (owner, 9 Dec 2026), for the report days and the month before
+        (erp_cancel.py); an ERP that cannot be read leaves those CANCEL cells blank, named
   ZERO FILL (owner, 8 Dec 2026): after all sources, every GROSS / RETURN / Cancel cell of the report days that is
         still blank gets a 0 (no data that day = 0). Cells whose source failed or did not cover the day stay blank
         and are named: a failed FBF / Slikk, an SJIT day no report covers, RETURN when the Daily OTP sheet was not
@@ -31,6 +34,7 @@ from ..core.config import ROOT, csv_list, env, num, output_dir
 from ..core.drive import DriveFile
 from ..core.files import replace_atomically
 from .oms_sales import OMS_BLOCKS, block_for, blocks_of, gross_by_day, report_blocks
+from .erp_cancel import NOT_ERP, fill_cancels
 from .returns import fill_returns
 from .workbook import SaleWorkbook
 from ..core import clients
@@ -504,10 +508,26 @@ def run(args) -> int:
         log.warning("RETURN not filled: %s", exc)
         notes.append(f"RETURN not filled from the Daily OTP sheet ({type(exc).__name__} {str(exc)[:80]})")
 
+    # CANCEL: the ERP's cancelled pieces, by the date in Trans. Remarks (owner, 9 Dec 2026), into the OMSGuru
+    # blocks; the month before too (when its sheet exists), so a cancel booked days later lands on its own day
+    cancels_read = True
+    first = days[0].replace(day=1)
+    prev = (first - timedelta(days=1)).replace(day=1)
+    cancel_days = sorted(set(days) | ({prev + timedelta(days=i) for i in range((first - prev).days)}
+                                      if book.has_month(prev.year, prev.month) else set()))
+    try:
+        notes += fill_cancels(book, cancel_days)
+    except Exception as exc:
+        cancels_read = False
+        log.warning("CANCEL not filled from the ERP: %s", exc)
+        notes.append(f"CANCEL not filled from the ERP, left blank ({type(exc).__name__} {str(exc)[:80]})")
+
     # ZERO FILL: a cell still blank for a report day had no data that day -> 0, unless its source failed
     def keep_blank(d: date, block: str, metric: str) -> bool:
         if metric == "RETURN":
             return not returns_read or (d, block) in pending
+        if metric == "CANCEL" and block not in NOT_ERP:
+            return not cancels_read
         return block in failed or (block == "SJIT" and d not in covered)
     zeros = book.zero_fill(days, keep_blank)
     log.info("Blank cells of the report days filled with 0: %d", zeros)

@@ -214,6 +214,18 @@ class SaleWorkbook:
         layout, _, _ = self.layout(self.month_sheet(day.year, day.month))
         return block in layout
 
+    def has_month(self, year: int, month: int) -> bool:
+        """The month has its sheet already (month_sheet would add one)."""
+        return any(key == (year, month) for key, _ in self._month_sheets())
+
+    def blocks(self, day: date) -> list[str]:
+        """The blocks of the day's month sheet, in sheet order."""
+        return list(self.layout(self.month_sheet(day.year, day.month))[0])
+
+    def has_metric(self, day: date, block: str, metric: str) -> bool:
+        layout, rows, _ = self.layout(self.month_sheet(day.year, day.month))
+        return day in rows and metric in layout.get(block, {})
+
     def myntra_blocks(self, day: date) -> list[str]:
         """The blocks of Myntra accounts with their own columns, "MYNTRA EXIM"."""
         return [b for b in self.layout(self.month_sheet(day.year, day.month))[0] if b.startswith("MYNTRA ")]

@@ -43,7 +43,15 @@ the SJIT orders come from the 30-day order report the 9:30 AM `myntra-reports` r
   Cancel cell of the report days that is still blank gets a 0 (`SaleWorkbook.zero_fill`), so a day with no data shows
   0, not an empty cell. Left blank (and named in the notes) only where a 0 would be wrong: a block whose source failed
   (FBF, Slikk), an SJIT day no report covers, RETURN when the Daily OTP sheet was not read, and a RETURN row whose
-  COUNT is not typed yet. OMS blocks' Cancel has no source and gets 0, as the NET formula already counted it.
+  COUNT is not typed yet; the OMS blocks' Cancel when the ERP could not be read.
+* **Cancel of the OMS blocks from the ERP** (owner, 9 Dec 2026, `sale/erp_cancel.py`): the ERP's GR GRN Report (58),
+  rows with Stock Type `Cancel`, pieces per day and block. The day is the date written in **Trans. Remarks**
+  (`CANCLE 06-12-2026 NEW BARCODE`), never the Voucher Date (a cancel is booked 0-16 days later). Block from Order
+  Portal Name (MYNTRA, FLIPKART, AJIO, MEESHO, NYKAA, AMAZON, SNAPDEAL; a Myntra account with its own columns takes its
+  Order Firm Name's rows). Not counted and named: a remark with no date or two dates, portal names with no block
+  (FSH, DB, AAY: no order id). FBF / SJIT keep their portal cancels. The ERP number is written (a different one is
+  named) for the report days and the month before, so a late booking lands on its day; days before 1 Dec 2026 are
+  not touched (typed by hand; November's differ from the ERP, e.g. 05 Nov FLIPKART 5 vs ERP 0).
 * `/sale today` (Telegram only): MYNTRA so far today from the **Myntra Seller API** (owner, 23 Nov 2026: the API is
   the main source, OMSGuru the backup): the open lines created today per account (MAIN, DBCC, FMCC, EXIM; token read
   live from OMSGuru, `portals/myntra_api.py`) plus OMSGuru's cancelled units (the API holds no cancelled order;

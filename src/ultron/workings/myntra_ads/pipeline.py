@@ -39,6 +39,12 @@ DAYS = 30                 # campaigns, placements and styles over the last 30 da
 TOLERANCE = 1.0           # rupees: rounding between the API's levels
 
 METRICS = ["SPEND", "REVENUE", "ROI", "UNITS", "IMPRESSIONS", "CLICKS", "CTR %", "CPC", "CVR %"]
+STYLE_HEAD = ["ACCOUNT", "STYLE ID", "BRAND", "MASTER STYLE CODE", "PRODUCT", "LIVE IN", "LAST SPEND DATE",
+              "SPEND TODAY", "CAMPAIGNS", *METRICS, "ACTION"]
+COL = {h: i for i, h in enumerate(STYLE_HEAD)}
+LIVE_CAMPAIGN = {"LIVE", "DAILY_BUDGET_MET"}
+LIVE_AD_GROUP = "ADGROUP_STATUS_LIVE"
+LOOKBACK = 8              # the last spend date: today and the 7 days before (live ad groups only)
 
 
 def _totals(spend, revenue, units, impressions, clicks) -> list:
@@ -81,6 +87,25 @@ def action(spend: float, revenue: float, units: float, min_roi: float, good_roi:
     if roi >= good_roi and units >= 2:
         return "BOOST: high ROI"
     return ""
+
+
+def last_spend(ads: ma.MyntraAds, acc: ma.AdAccount, campaign_id: str, ad_group_id: str, ids: set[str],
+               today: date) -> tuple[dict[str, date], dict[str, float]]:
+    """A live ad group's styles: {style id: last day with spend} over today and the LOOKBACK - 1 days before, and
+    {style id: spend today} (today so far)."""
+    last: dict[str, date] = {}
+    now: dict[str, float] = {}
+    for back in range(LOOKBACK):
+        day = today - timedelta(days=back)
+        for s in ads.report(acc, ma.VIEW_STYLE, day, day, campaign_id=campaign_id, ad_group_id=ad_group_id):
+            sid, spend = str(s.get("product_id") or "").strip(), flat(s["campaign_metrics"])["spend"]
+            if spend > 0:
+                last.setdefault(sid, day)
+                if back == 0:
+                    now[sid] = spend
+        if ids <= last.keys():
+            break
+    return last, now
 
 
 def master_styles() -> dict[str, dict]:
@@ -129,11 +154,18 @@ def collect(ads: ma.MyntraAds, acc: ma.AdAccount, yday: date, checks: list[str])
         for ag in ads.report(acc, ma.VIEW_ADGROUP, start30, yday, campaign_id=c["campaign_id"]):
             if not flat(ag["campaign_metrics"])["spend"]:
                 continue
-            for s in ads.report(acc, ma.VIEW_STYLE, start30, yday, campaign_id=c["campaign_id"],
-                                ad_group_id=ag["ad_group_id"]):
-                got.append({"id": str(s.get("product_id") or "").strip(), "name": s.get("product_name") or "",
-                            "campaign": c.get("campaign_name") or "", "ad_group": ag.get("ad_group_name") or "",
-                            **flat(s["campaign_metrics"])})
+            live = c.get("campaign_status") in LIVE_CAMPAIGN and ag.get("ad_group_status") == LIVE_AD_GROUP
+            rows = [{"id": str(s.get("product_id") or "").strip(), "name": s.get("product_name") or "",
+                     "campaign": c.get("campaign_name") or "", "ad_group": ag.get("ad_group_name") or "",
+                     "live": live, "last": None, "today": 0.0, **flat(s["campaign_metrics"])}
+                    for s in ads.report(acc, ma.VIEW_STYLE, start30, yday, campaign_id=c["campaign_id"],
+                                        ad_group_id=ag["ad_group_id"])]
+            if live:
+                last, now = last_spend(ads, acc, c["campaign_id"], ag["ad_group_id"], {r["id"] for r in rows},
+                                       yday + timedelta(days=1))
+                for r in rows:
+                    r["last"], r["today"] = last.get(r["id"]), now.get(r["id"], 0.0)
+            got += rows
         style_spend = sum(g["spend"] for g in got)
         if abs(style_spend - cm["spend"]) > TOLERANCE:
             checks.append(f"{name}: campaign {c.get('campaign_name')} styles add up to {style_spend:,.2f} of "
@@ -168,16 +200,22 @@ def style_rows(data: list[dict], master: dict, thresholds: tuple[float, float, f
     for d in data:
         for s in d["styles"]:
             key = (d["name"], s["id"])
-            row = by.setdefault(key, {"name": s["name"], "campaigns": set(), "spend": 0.0, "revenue": 0.0,
-                                      "units": 0.0, "impressions": 0.0, "clicks": 0.0})
+            row = by.setdefault(key, {"name": s["name"], "campaigns": set(), "live": set(), "last": None, "today": 0.0,
+                                      "spend": 0.0, "revenue": 0.0, "units": 0.0, "impressions": 0.0, "clicks": 0.0})
             row["campaigns"].add(s["campaign"])
+            if s.get("live"):
+                row["live"].add(f"{s['campaign']} / {s['ad_group']}")
+                row["today"] += s.get("today") or 0.0
+                if s.get("last") and (row["last"] is None or s["last"] > row["last"]):
+                    row["last"] = s["last"]
             for k in ("spend", "revenue", "units", "impressions", "clicks"):
                 row[k] += s[k]
     out = []
     for (account, sid), r in sorted(by.items(), key=lambda kv: -kv[1]["spend"]):
         m = master.get(sid) or {}
         out.append([account, int(sid) if sid.isdigit() else sid, m.get("Brand") or "", m.get("MASTER STYLE CODE") or "",
-                    r["name"], ", ".join(sorted(r["campaigns"])),
+                    r["name"], "; ".join(sorted(r["live"])), r["last"], round(r["today"], 2) if r["live"] else None,
+                    ", ".join(sorted(r["campaigns"])),
                     *_totals(r["spend"], r["revenue"], r["units"], r["impressions"], r["clicks"]),
                     action(r["spend"], r["revenue"], r["units"], *thresholds)])
     return out
@@ -210,7 +248,7 @@ def workbook(path: Path, data: list[dict], styles: list[list], checks: list[str]
     return write_sheets(path, [
         ("SUMMARY", ["ACCOUNT", "PERIOD", *METRICS, "NOTE"], summary),
         ("DAILY", ["ACCOUNT", "DATE", *METRICS], daily),
-        ("STYLES", ["ACCOUNT", "STYLE ID", "BRAND", "MASTER STYLE CODE", "PRODUCT", "CAMPAIGNS", *METRICS, "ACTION"], styles),
+        ("STYLES", STYLE_HEAD, styles),
         ("CAMPAIGNS", ["ACCOUNT", "CAMPAIGN", "STATUS", *METRICS], camps),
         ("PLACEMENTS", ["ACCOUNT", "PLACEMENT", *METRICS], places),
         ("CHECKS", ["NOTE"], note),
@@ -253,16 +291,26 @@ def summary_text(data: list[dict], styles: list[list], checks: list[str], yday: 
             lines.append(f"⏱ Daily budget met: {len(met)} campaign(s)")
         if d["cards"]:
             lines.append("💡 " + telegram.esc("; ".join(d["cards"][:3])))
+    c = COL
     pause = [s for s in styles if s[-1].startswith("PAUSE")]
-    check = [s for s in styles if s[-1].startswith("CHECK")]
+    live_pause = [s for s in pause if s[c["LIVE IN"]]]
+    check = [s for s in styles if s[-1].startswith("CHECK") and s[c["LIVE IN"]]]
     boost = [s for s in styles if s[-1].startswith("BOOST")]
     lines += ["", f"<b>Styles, last {DAYS} days</b>: {len(styles)}",
-              f"⛔ No sale: {len(pause)} styles, spend {sum(s[6] for s in pause):,.0f}",
-              f"⚠️ Low ROI: {len(check)} · 🚀 High ROI: {len(boost)}"]
-    for s in pause[:5]:
-        lines.append(telegram.esc(f"  • {s[1]} {s[3] or s[4][:24]}: {s[6]:,.0f} spent, 0 sold"))
+              f"⛔ No sale: {len(pause)} styles, spend {sum(s[c['SPEND']] for s in pause):,.0f}; "
+              f"still live: {len(live_pause)}",
+              f"⚠️ Low ROI, live: {len(check)} · 🚀 High ROI: {len(boost)}",
+              "<i>Pause these (live, no sale; last spend date):</i>" if live_pause else ""]
+    for s in live_pause[:8]:
+        last = s[c["LAST SPEND DATE"]]
+        lines.append(telegram.esc(f"  • {s[c['STYLE ID']]} {s[c['MASTER STYLE CODE']] or s[c['PRODUCT']][:20]}: "
+                                  f"{s[c['SPEND']]:,.0f} spent, last {last:%d %b}" if last else
+                                  f"  • {s[c['STYLE ID']]} {s[c['MASTER STYLE CODE']] or s[c['PRODUCT']][:20]}: "
+                                  f"{s[c['SPEND']]:,.0f} spent, no spend in {LOOKBACK} days")
+                     + telegram.esc(f"\n     {s[c['LIVE IN']][:60]}"))
     for s in boost[:3]:
-        lines.append(telegram.esc(f"  🚀 {s[1]} {s[3] or s[4][:24]}: ROI {s[8]}, {s[9]} sold"))
+        lines.append(telegram.esc(f"  🚀 {s[c['STYLE ID']]} {s[c['MASTER STYLE CODE']] or s[c['PRODUCT']][:24]}: "
+                                  f"ROI {s[c['ROI']]}, {s[c['UNITS']]} sold"))
     if checks:
         lines += ["", "<b>Left out</b>"] + [telegram.esc("• " + c) for c in checks]
     lines += ["", f"📁 Drive: AGENT WORK / {FOLDER} / {REPORT_NAME}"]
@@ -317,7 +365,8 @@ def run(args) -> int:
                       "wallet": ma.num(d["wallet"].get("ro_balance")) if d["wallet"] else None,
                       "pla_credit": ma.num(d["wallet"].get("fc_balance")) if d["wallet"] else None} for d in data],
         "styles": {"total": len(styles), "pause": sum(1 for s in styles if s[-1].startswith("PAUSE")),
-                   "pause_spend": round(sum(s[6] for s in styles if s[-1].startswith("PAUSE")), 2),
+                   "pause_live": sum(1 for s in styles if s[-1].startswith("PAUSE") and s[COL["LIVE IN"]]),
+                   "pause_spend": round(sum(s[COL["SPEND"]] for s in styles if s[-1].startswith("PAUSE")), 2),
                    "low_roi": sum(1 for s in styles if s[-1].startswith("CHECK")),
                    "boost": sum(1 for s in styles if s[-1].startswith("BOOST"))}})
     return 0

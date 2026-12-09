@@ -16,6 +16,10 @@ and the dashboard's Ads tab (`myntra_ads`). Read only: nothing is changed on Myn
     `PAUSE: no sale` (spend from `MYNTRA_ADS_NO_SALE_SPEND`, default 300, and 0 units), `CHECK: low ROI`
     (that spend and ROI under `MYNTRA_ADS_MIN_ROI`, default 2), `BOOST: high ROI` (ROI from `MYNTRA_ADS_GOOD_ROI`,
     default 6, with 2+ units). The three are repository variables; ROI = ad revenue / spend.
+    `LIVE IN` = the campaign / ad group where the style still runs (campaign LIVE or DAILY_BUDGET_MET and ad group
+    ADGROUP_STATUS_LIVE), `LAST SPEND DATE` = the last day it spent there (today and the 7 days before, single-day
+    style views; blank = no spend in those 8 days), `SPEND TODAY` = today so far (owner, 9 Dec 2026: to know what to
+    pause). Telegram lists the live no-sale styles with their last spend date and campaign / ad group.
   * `CAMPAIGNS`, `PLACEMENTS`: last 30 days, with status. `CHECKS`: notes and what was left out.
 * Ratios (ROI, CTR, CPC, CVR) are worked out from the sums, never averaged.
 * Ad revenue is Myntra's attributed revenue (direct + indirect units of the ad clicks, by order date), not the net
