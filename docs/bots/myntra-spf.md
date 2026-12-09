@@ -49,7 +49,14 @@ On demand: `/myntraspf`.
   the owner disputed it by hand and it was approved); `MYNTRA_SPF_DISPUTE_DAYS` (default 0) can set a wait. As the
   portal's Open Dispute box: `api/spf/createFwTicket`, reason Others; the claim turns AWAITING_AGENT_RESPONSE. A
   60-day TAT rejection gets a comment saying it was raised past day 60, the rest the "not received, no proof of
-  delivery" comment. Every
+  delivery" comment.
+* **"Not_Eligible_Item_not_picked_by_Myntra" rejections** (owner, 9 Dec 2026; MAIN 10791077): the claim's
+  `trackingId` (the forward AWB, often an order not on the master at all) is tracked on the courier's site
+  (`awb_tracker`; MYSP AWBs are Ekart, MYSC / MYEC / MYEP have no public tracking). A pickup scan
+  (`PickupReceived` / `pickup from seller`) -> the dispute is opened with that scan in its comment. No pickup scan
+  (e.g. NotPicked, then RTO) -> no dispute, TICKETS `PICKUP CHECK` = NOT PICKED BY MYNTRA and the master row's
+  empty MANUAL RETURN STATUS = "Return Received (Not picked by Myntra)" (so FINAL RETURN STATUS = Return
+  Received). No tracking -> nothing changes, named on Telegram. Checked once per ticket (PICKUP CHECK is kept). Every
   one due is opened (owner's rule, no cap), none when a source was not read. Live only with the
   repo variable `MYNTRA_SPF_DISPUTE=1`; otherwise the notes count them. The bot never closes a ticket.
   A REJECT claim that already has a dispute (`fwTicketId`, rejected again after it) is not disputed again: the

@@ -55,6 +55,65 @@ class Text(unittest.TestCase):
         self.assertIs(tickets.dispute_text({}), tickets.DISPUTE_TEXT)
 
 
+NOT_PICKED = {"STATUS": "REJECT", "REASON": "Not_Eligible_Item_not_picked_by_Myntra", "TICKET ID": "10791077",
+              "LAST UPDATED": "06-Dec-2026 14:08", "ORDER LINE ID": "11379212821"}
+
+
+class NotPicked(unittest.TestCase):
+    def test_goes_to_the_tracking_check_not_the_plain_dispute(self):
+        with mock.patch.object(pipeline, "final_status", return_value=""), \
+             mock.patch.object(pipeline, "not_worked", return_value=False):
+            self.assertFalse(tickets.dispute_due(NOT_PICKED, OPEN_RETURN, TODAY))
+            self.assertTrue(tickets.pickup_due(NOT_PICKED, None))          # not on the master at all
+            self.assertFalse(tickets.pickup_due({**NOT_PICKED, "PICKUP CHECK": "NOT PICKED BY MYNTRA (x)"}, None))
+            self.assertFalse(tickets.pickup_due({**NOT_PICKED, "SUPPORT TICKET": "55"}, None))
+
+    def check(self, verdict, live=True):
+        portal = mock.Mock()
+        portal.spf_claim.return_value = {"status": "REJECT", "trackingId": "MYSP1465289997"}
+        row = dict(NOT_PICKED)
+        with mock.patch.object(tickets, "track_pickup", return_value=verdict), mock.patch.object(tickets.time, "sleep"):
+            lines = tickets.check_pickups(portal, "MAIN", [row], live)
+        return portal, row, lines
+
+    def test_picked_up_is_disputed_with_the_tracking(self):
+        portal, row, lines = self.check((tickets.PICKED_MARK, "PickupReceived - Hub on 2026-09-10 10:00"))
+        comment = portal.spf_dispute.call_args[0][1]
+        self.assertIn("MYSP1465289997", comment)
+        self.assertIn("PickupReceived", comment)
+        self.assertTrue(row["PICKUP CHECK"].startswith(tickets.PICKED_MARK))
+        self.assertIn("disputed", lines[0])
+
+    def test_picked_up_but_disputes_off_is_not_marked(self):
+        portal, row, _ = self.check((tickets.PICKED_MARK, "x"), live=False)
+        portal.spf_dispute.assert_not_called()
+        self.assertNotIn("PICKUP CHECK", row)
+
+    def test_not_picked_is_left_and_marked(self):
+        portal, row, lines = self.check((tickets.NOT_PICKED_MARK, "no pickup scan, last: RTO"))
+        portal.spf_dispute.assert_not_called()
+        self.assertTrue(row["PICKUP CHECK"].startswith(tickets.NOT_PICKED_MARK))
+        self.assertIn(tickets.NOT_PICKED_STATUS, lines[0])
+
+    def test_no_tracking_changes_nothing(self):
+        portal, row, lines = self.check(("", "no tracking data"))
+        portal.spf_dispute.assert_not_called()
+        self.assertNotIn("PICKUP CHECK", row)
+        self.assertIn("not checked", lines[0])
+
+    def test_master_row_reads_received(self):
+        from ultron.workings.myntra_spf import engine
+        rec = {"order_line_id": "11379212821", "MANUAL RETURN STATUS": None}
+        typed = {"order_line_id": "11379212822", "MANUAL RETURN STATUS": "Pickup Not Done"}
+        with mock.patch.object(engine, "TICKET_DETAILS", []), mock.patch.object(engine, "PARKED", {}):
+            engine.ticket_not_picked({"MAIN": [rec, typed]}, [
+                {**NOT_PICKED, "PICKUP CHECK": "NOT PICKED BY MYNTRA (MYSP1: x)"},
+                {**NOT_PICKED, "ORDER LINE ID": "11379212822", "PICKUP CHECK": "NOT PICKED BY MYNTRA (y)"}])
+        self.assertEqual(rec["MANUAL RETURN STATUS"], tickets.NOT_PICKED_STATUS)
+        self.assertEqual(typed["MANUAL RETURN STATUS"], "Pickup Not Done")     # what was typed stays
+        self.assertIn("RECEIVED", tickets.NOT_PICKED_STATUS.upper())
+
+
 class Pod(unittest.TestCase):
     def test_pod_sheet_comes_from_agent_work(self):
         folder = mock.Mock()
