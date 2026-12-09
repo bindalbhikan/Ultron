@@ -39,6 +39,7 @@ from ..core import clients
 OUTPUT = output_dir("ajio_spf")
 WORK = OUTPUT / "work"
 MASTER_NAME = "AJIO MASTER.xlsx"
+DATA_NAME = master_engine.SOURCE_DATA.name    # INPUT LOG + SPF BOT LOG, next to the master (9 Dec 2026)
 # RETURN PODS MASTER (Drive AGENT WORK/RETURN PODS), filled by the phone app's Apps Script
 POD_TAB = "PODS"
 ENGINE = __package__ + ".master_engine"
@@ -65,7 +66,8 @@ def rtv_start(today: date) -> date:
     refresh = today - timedelta(days=num("RTV_REFRESH_DAYS", 90))
     try:
         from openpyxl import load_workbook
-        wb = load_workbook(WORK / MASTER_NAME, read_only=True)
+        wb = load_workbook(master_engine.data_book(master_engine.INPUT_LOG_SHEET, WORK / DATA_NAME,
+                                                   WORK / MASTER_NAME), read_only=True)
         spans = sorted((claims.as_date(r[4]), claims.as_date(r[5]))
                        for r in list(wb["INPUT LOG"].iter_rows(values_only=True))[1:]
                        if r and claims.as_date(r[4]) and claims.as_date(r[5]))
@@ -190,6 +192,10 @@ def fetch_drive(ctx: dict) -> None:
         from ..core.drive import DriveFile, spf_master
         ctx["master_drive"] = spf_master(MASTER_NAME)      # AGENT WORK/SPF CLAIMS
         ctx["master_drive"].download(WORK / MASTER_NAME, need_edit=True)
+        from ..core.drive import SPF_CLAIMS, agent_folder
+        ctx["data_folder"] = agent_folder(SPF_CLAIMS)
+        if ctx["data_folder"] and not ctx["data_folder"].download(DATA_NAME, WORK / DATA_NAME):
+            log.info("%s not on Drive yet: INPUT LOG / SPF BOT LOG read from the master once", DATA_NAME)
         http = ctx["master_drive"].http
         for var, name in (("SPF_MANUAL_DRIVE_FILE_ID", "AJIO RETURN SHEET MANUAL - DRIVE.xlsx"),
                           ("SPF_OMS_DRIVE_FILE_ID", "AJIO RETURN SHEET OMS GURU - DRIVE.xlsx")):
@@ -420,10 +426,13 @@ LOG_COLUMNS = ["RUN DATE", "MODE", "ACTION", "RETURN ORDER", "TICKET ID", "TYPE 
 
 
 def read_bot_log(path: Path) -> list[list]:
-    """The bot's own history sheet of the master; the master script does not keep it."""
+    """The bot's own history sheet: in the data file next to the master (path), else the master itself."""
     from openpyxl import load_workbook
     try:
-        wb = load_workbook(path, read_only=True)
+        found = master_engine.data_book(LOG_SHEET, path.with_name(DATA_NAME), path)
+        if found is None:
+            return []
+        wb = load_workbook(found, read_only=True)
         if LOG_SHEET not in wb.sheetnames:
             return []
         rows = [list(r) for r in list(wb[LOG_SHEET].iter_rows(values_only=True))[1:] if any(r)]
@@ -446,21 +455,24 @@ def write_bot_log(path: Path, previous: list[list], raised: list[dict], replies:
             r["result"], ""] for r in raised]
     new += [[today, mode, "REPLY" + (" + RE-OPEN" if r["reopen"] else ""), r["return_order"], r["ticket"],
              r["status"], r["why"], None, r["result"], r["reply"]] for r in replies]
-    wb = load_workbook(path)
-    if LOG_SHEET in wb.sheetnames:
-        del wb[LOG_SHEET]
-    ws = wb.create_sheet(LOG_SHEET)
-    ws.append(LOG_COLUMNS)
-    for cell in ws[1]:
-        cell.font, cell.fill = Font(bold=True), PatternFill("solid", fgColor="FFFFFF00")
-    for row in new[::-1] + previous:       # newest run on top
-        ws.append(row)
-    for col, width in zip("ABCDEFGHIJ", (12, 9, 18, 14, 16, 26, 40, 10, 22, 80)):
-        ws.column_dimensions[col].width = width
-    ws.freeze_panes = "A2"
-    for cell in ws["A"][1:]:
-        cell.number_format = "dd-mm-yyyy"
+    def log_sheet(data_wb):
+        ws = data_wb.create_sheet(LOG_SHEET)
+        ws.append(LOG_COLUMNS)
+        for cell in ws[1]:
+            cell.font, cell.fill = Font(bold=True), PatternFill("solid", fgColor="FFFFFF00")
+        for row in new[::-1] + previous:       # newest run on top
+            ws.append(row)
+        for col, width in zip("ABCDEFGHIJ", (12, 9, 18, 14, 16, 26, 40, 10, 22, 80)):
+            ws.column_dimensions[col].width = width
+        ws.freeze_panes = "A2"
+        for cell in ws["A"][1:]:
+            cell.number_format = "dd-mm-yyyy"
+    # the log goes to the bot's data file, not the master (owner, 9 Dec 2026)
+    master_engine.save_data_sheet(log_sheet, LOG_SHEET, path.with_name(DATA_NAME))
 
+    wb = load_workbook(path)
+    if LOG_SHEET in wb.sheetnames:          # the master's old copy, from before 9 Dec 2026
+        del wb[LOG_SHEET]
     created = {r["return_order"]: r["ticket"] for r in raised if r["result"] == "created"}
     for sheet in (master_engine.master_sheets(wb) if created else []):   # Sheet1 and RETURN IN TRANSIT
         head = {str(c.value).strip(): c.column for c in sheet[1] if c.value}
@@ -655,8 +667,13 @@ def run(args) -> int:
         try:
             if ctx.get("master_drive") is not None and not args.no_upload:
                 ctx["master_drive"].upload(WORK / MASTER_NAME)
+                if ctx.get("data_folder") and (WORK / DATA_NAME).exists():
+                    from ..core.drive import XLSX
+                    ctx["data_folder"].put(WORK / DATA_NAME, XLSX)
             elif env("SPF_MASTER_XLSX_PATH"):
                 shutil.copy2(WORK / MASTER_NAME, OUTPUT / MASTER_NAME)
+                if (WORK / DATA_NAME).exists():
+                    shutil.copy2(WORK / DATA_NAME, OUTPUT / DATA_NAME)
         except Exception as exc:  # noqa: BLE001 - the report of what was posted must still go out
             log.error("Master upload failed: %s", exc)
             ctx["errors"].append(f"Master not saved to Drive: {exc}")

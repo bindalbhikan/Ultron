@@ -26,6 +26,17 @@ received return sat on RETURN DELIVERED). **RETURN MONTH** (a formula column): t
 Return Created Date month otherwise; SUMMARY's months match on it (until 24 Nov 2026 by created date).
 A paid return (G4, Payment Done) is still claimed (`claims.py`); only a received one is not.
 
+**Master sheets** (owner, 9 Dec 2026): RETURN DELIVERED, RETURN IN TRANSIT, SUMMARY only; no CLAIM TAT. The bot's own
+INPUT LOG (every report read; the next run's returns report starts where it ends) and SPF BOT LOG (every ticket and
+reply posted) are in `AGENT WORK/SPF CLAIMS/AJIO SPF BOT DATA.xlsx` (`master_engine.SOURCE_DATA`), downloaded and
+uploaded with the master. While that file is not on Drive yet, the master's old sheets are read once.
+
+**SRM ledger types** (owner, 9 Dec 2026): AB contra (ledger adjustment), G4 sale, IC return, KG GST held against a
+sale (negative = released), KP payment received, ZK portal expenses. **G4 PAYMENT counts only cleared G4 lines**
+(CLEARINGDOCUMENTDATE, paid in a KP payout run): a G4 only posted is a sale not paid yet, and an older amount on the
+row is cleared. So FINAL RETURN STATUS "Payment Done" (G4 paid, no IC) means AJIO really paid: on 9 Dec 2026 it was
+163 returns, not 340 (177 had a G4 posted, unpaid). IC REVERSE counts as soon as it is posted.
+
 `SPF_DRY_RUN=1` (default) lists instead of posting; only an explicit 0 posts. Any failed source turns
 the run into a dry run; per-run caps (`MAX_RAISE_PER_RUN`, `MAX_REPLIES_PER_RUN`); a failed "ticket
 already exists?" check skips that ticket.

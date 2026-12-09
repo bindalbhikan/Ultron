@@ -149,6 +149,10 @@ here is a secret. Each section ends with the lessons that cost a run to learn.
   `POST https://srm-rrscm.ril.com/srm/rdl/api/v1/report/statement-off-acc/fetch`, company 9008.
   `payment_rows()` gives the columns of the hand-downloaded `StatementOfAccount*.xlsx`
   (DT, VENDORCODE, DOCDATE `dd.mm.yyyy`, AMOUNT, TEXT, …). Used by AJIO SPF and AJIO ads gap.
+* DT (document type; owner, 9 Dec 2026): AB contra (ledger adjustment), G4 sale, IC return, KG GST held against a
+  sale (negative = released), KP payment received, ZK portal expenses (KE seen once). A line is paid when
+  CLEARINGDOC / CLEARINGDOCUMENTDATE are set (cleared in a KP payout run); a G4 without them is a sale posted, not
+  paid yet (9 Dec 2026: 11,302 of 14,977 G4 lines cleared).
 
 ## OMSGuru returns - `workings/erp_oms_return/accept.py`
 

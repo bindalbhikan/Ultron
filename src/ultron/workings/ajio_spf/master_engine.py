@@ -57,6 +57,8 @@ from openpyxl.utils import get_column_letter
 SHARED = Path(r"Z:\Serein\SereinData\serein\return sheet_W\OMSGURU RETURN SHEETS_08-12-2023")
 
 SOURCE_MASTER = Path("AJIO MASTER.xlsx")
+# The bot's own memory between runs (INPUT LOG, SPF BOT LOG), out of the master (owner, 9 Dec 2026)
+SOURCE_DATA = Path("AJIO SPF BOT DATA.xlsx")
 # Shared drive first, local copy as the offline fallback.
 SOURCE_OMS = (SHARED / "AJIO RETURN SHEET OMS GURU.xlsx", Path("AJIO RETURN SHEET OMS GURU.xlsx"))
 SOURCE_MANUAL = (SHARED / "AJIO RETURN SHEET MANUAL.xlsx", Path("AJIO RETURN SHEET MANUAL.xlsx"))
@@ -244,8 +246,8 @@ PROGRESS_DATE_HEADERS = (
 
 RECEIVED_WORDS = {"RECD", "REDC", "RED", "RECEIVED", "RETURNRECEIVED"}
 RECEIVED = "Return Received"
-# AJIO paid the invoice (G4) and never took it back with a credit note (IC),
-# so the return costs us nothing and there is nothing left to claim.
+# AJIO paid the invoice (a G4 line cleared in the ledger, not only posted) and never took it back with a
+# credit note (IC), so the return costs us nothing and there is nothing left to claim.
 PAYMENT_DONE = "Payment Done"
 
 # The warehouse's own goods-receipt register, dropped into input/ alongside
@@ -382,6 +384,13 @@ PAYMENT_LINKS = (
 # The ledger books a G4 payment to us as a negative amount; the master shows
 # it positive, as money received.
 PAYMENT_SIGN_FLIPPED = ("G4 PAYMENT",)
+# SRM ledger document types (owner, 9 Dec 2026): AB contra (ledger adjustment), G4 sale, IC return, KG GST held
+# against a sale (negative = released), KP payment received, ZK portal expenses. A G4 line is only the sale
+# posted; it is paid once the ledger clears it (CLEARINGDOCUMENTDATE, the KP payout run). G4 PAYMENT counts
+# cleared G4 lines only, so "Payment Done" means paid (9 Dec 2026: 177 of 340 Payment Done rows had a G4
+# posted, not yet paid). IC counts as soon as it is posted: a return debit is taken whether cleared or not.
+PAYMENT_CLEARED_FIELD = "CLEARINGDOCUMENTDATE"
+PAYMENT_PAID_ONLY = ("G4 PAYMENT",)
 
 # Columns Sheet1 keeps even if they were deleted in Excel, because the
 # formulas or the SUMMARY sheet read them.
@@ -1008,10 +1017,12 @@ def organize_inputs():
 
 
 def read_input_log():
-    """The INPUT LOG of the current master, as tuples in INPUT_LOG_HEADERS order."""
-    if not SOURCE_MASTER.exists():
+    """The INPUT LOG as tuples in INPUT_LOG_HEADERS order: from the bot's data file, else (before the first run
+    that wrote it) the master, where it used to be."""
+    path = data_book(INPUT_LOG_SHEET)
+    if path is None:
         return []
-    workbook = load_workbook(SOURCE_MASTER, read_only=True, data_only=True)
+    workbook = load_workbook(path, read_only=True, data_only=True)
     try:
         if INPUT_LOG_SHEET not in workbook.sheetnames:
             return []
@@ -1069,6 +1080,31 @@ def input_coverage(log):
     return cov
 
 
+def data_book(sheet, data=None, master=None):
+    """The workbook holding one of the bot's sheets: the data file, else the master; None when neither has it."""
+    for path in (data or SOURCE_DATA, master or SOURCE_MASTER):
+        if path.exists():
+            workbook = load_workbook(path, read_only=True)
+            try:
+                if sheet in workbook.sheetnames:
+                    return path
+            finally:
+                workbook.close()
+    return None
+
+
+def save_data_sheet(write_sheet, name, path=None):
+    """Write one sheet of the bot's data file (write_sheet(workbook) creates it), its other sheets kept."""
+    path = path or SOURCE_DATA
+    workbook = load_workbook(path) if path.exists() else Workbook()
+    if not path.exists():
+        workbook.remove(workbook.active)
+    if name in workbook.sheetnames:
+        del workbook[name]
+    write_sheet(workbook)
+    workbook.save(path)
+
+
 def write_input_log(workbook, log):
     sheet = workbook.create_sheet(INPUT_LOG_SHEET)
     bold = Font(bold=True)
@@ -1091,7 +1127,7 @@ def write_coverage(workbook, row, log):
     sheet = workbook[SUMMARY_SHEET]
     bold = Font(name="Calibri", size=10, bold=True, color="FF000000")
     yellow = PatternFill("solid", fgColor=SUMMARY_HEADER_FILL)
-    cell = sheet.cell(row, 1, "INPUT DATA COVERAGE (every report read - see INPUT LOG)")
+    cell = sheet.cell(row, 1, "INPUT DATA COVERAGE (every report read - see INPUT LOG in AJIO SPF BOT DATA.xlsx)")
     cell.font = bold
     row += 1
     for position, header in enumerate(("ACCOUNT", "FROM", "TO", "FILES", "MISSING DATES"), 1):
@@ -1130,7 +1166,7 @@ def read_payments():
         workbook.close()
         if not records:
             continue
-        wanted = [PAYMENT_TYPE_FIELD, PAYMENT_AMOUNT_FIELD, PAYMENT_DOC_FIELD] + [
+        wanted = [PAYMENT_TYPE_FIELD, PAYMENT_AMOUNT_FIELD, PAYMENT_DOC_FIELD, PAYMENT_CLEARED_FIELD] + [
             field for _, _, field, *_ in PAYMENT_LINKS
         ]
         missing = [field for field in wanted if field_name(field) not in records[0]]
@@ -1145,6 +1181,9 @@ def read_payments():
             for column, wanted_type, field, *_ in PAYMENT_LINKS:
                 key = text(record.get(field_name(field)))
                 if doc_type != wanted_type or not key:
+                    continue
+                if column in PAYMENT_PAID_ONLY and not text(record.get(field_name(PAYMENT_CLEARED_FIELD))):
+                    amounts.setdefault((column, key), 0)        # posted, not paid yet: nothing received
                     continue
                 document = (doc_type, text(record.get(field_name(PAYMENT_DOC_FIELD))), key)
                 if document in seen:
@@ -2116,6 +2155,10 @@ def main():
             return 0
 
         for key, group in groups.items():
+            if column in PAYMENT_PAID_ONLY and not payments[(column, key)]:
+                for record in group:                # a G4 posted, not paid: an older amount is cleared too
+                    record[out_index[column]] = None
+                continue
             shares = share_out(payments[(column, key)], [weight(record) for record in group])
             for record, share in zip(group, shares):
                 record[out_index[column]] = share
@@ -2442,9 +2485,9 @@ def write(final_headers, records, out_index, log):
                                 [i for i in range(len(records)) if on_road[i]])
     row_values = worked_of
     last, summary_values = write_summary(workbook, column_of, records, out_index, row_values)
-    write_claim_tat(workbook, records, out_index)
+    # no CLAIM TAT sheet; the INPUT LOG goes to the bot's data file (owner, 9 Dec 2026)
     write_coverage(workbook, last + 3, log)
-    write_input_log(workbook, log)
+    save_data_sheet(lambda data: write_input_log(data, log), INPUT_LOG_SHEET)
     try:
         workbook.calculation.fullCalcOnLoad = True
     except AttributeError:
@@ -2453,106 +2496,6 @@ def write(final_headers, records, out_index, log):
     # each formula's worked-out value saved with it (openpyxl writes formulas only)
     store_values(SOURCE_MASTER, {SHEET: sheet_values, TRANSIT_SHEET: transit_values,
                                  SUMMARY_SHEET: summary_values})
-
-
-# Every claim raised (a TICKET ID on Sheet1), by account and the month the ticket was
-# created (TICKET DATE): how many, and how many inside AJIO's window - the same one
-# CLAIM STATUS uses:
-#   delivered to us (Delivery Challan Date) -> raised within 7 days of it
-#   still in transit                        -> raised from day 60 to day 90 after the
-#                                              Return Created Date
-# with what became of them. Values, worked out at each run.
-CLAIM_TAT_SHEET = "CLAIM TAT"
-CLAIM_TAT_COLUMNS = (
-    "CLAIMS RAISED", "CLAIM QTY", "CLAIM AMT", "WITHIN TAT", "WITHIN TAT QTY", "WITHIN TAT AMT",
-    "OUTSIDE TAT", "OUTSIDE TAT QTY", "OUTSIDE TAT AMT", "PAID", "PAID AMT", "G4 PAID AMT",
-    "RESOLVED", "RESOLVED AMT", "REJECTED", "REJECTED AMT", "OPEN", "OPEN AMT",
-)
-
-
-def claim_tat(raised, delivered, created):
-    """WITHIN / OUTSIDE the window for a claim raised on `raised`, "" when a date is missing."""
-    if raised is None:
-        return ""
-    if delivered is not None and delivered <= raised:
-        return "WITHIN" if (raised - delivered).days <= 7 else "OUTSIDE"
-    if created is None:
-        return ""
-    return "WITHIN" if 60 <= (raised - created).days <= 90 else "OUTSIDE"
-
-
-def write_claim_tat(workbook, records, record_index):
-    def get(record, header):
-        return record[record_index[header]] if header in record_index else None
-
-    rows = {}
-    for record in records:
-        if text(get(record, "TICKET ID")) in NO_TICKET:
-            continue
-        raised = parse_date(get(record, "TICKET DATE"))
-        month = f"{raised:%Y-%m}" if raised else "NO DATE"
-        account = text(get(record, SUMMARY_ACCOUNT_HEADER))
-        qty = as_number(get(record, "Return QTY")) or 0
-        amount = as_number(get(record, SUMMARY_AMOUNT_HEADER)) or 0
-        g4 = as_number(get(record, "G4 PAYMENT")) or 0
-        ic = as_number(get(record, "IC REVERSE")) or 0
-        row = rows.setdefault((account, month), dict.fromkeys(CLAIM_TAT_COLUMNS, 0))
-        row["CLAIMS RAISED"] += 1
-        row["CLAIM QTY"] += qty
-        row["CLAIM AMT"] += amount
-        tat = claim_tat(raised, parse_date(get(record, "Delivery Challan Date")),
-                        parse_date(get(record, "Return Created Date")))
-        if tat:
-            row[f"{tat} TAT"] += 1
-            row[f"{tat} TAT QTY"] += qty
-            row[f"{tat} TAT AMT"] += amount
-        status = text(get(record, "STATUS"))
-        outcome = ("PAID" if g4 and not ic else "REJECTED" if status == "REJECTED"
-                   else "RESOLVED" if status in ("RESOLVED", "APPROVED", "CLOSED") else "OPEN")
-        row[outcome] += 1
-        row[f"{outcome} AMT"] += amount
-        row["G4 PAID AMT"] += g4 if not ic else 0
-
-    sheet = workbook.create_sheet(CLAIM_TAT_SHEET)
-    headers = ["ACCOUNT", "TICKET MONTH"] + list(CLAIM_TAT_COLUMNS)
-    bold = Font(name="Calibri", size=10, bold=True, color="FF000000")
-    yellow = PatternFill("solid", fgColor=SUMMARY_HEADER_FILL)
-    blue = PatternFill("solid", fgColor=SUMMARY_TOTAL_FILL)
-
-    def line(row_no, account, label, values, fill=None):
-        sheet.cell(row_no, 1, account)
-        sheet.cell(row_no, 2, label)
-        for position, header in enumerate(CLAIM_TAT_COLUMNS, start=3):
-            cell = sheet.cell(row_no, position, round(values[header], 2))
-            cell.number_format = AMOUNT_FORMAT if header.endswith("AMT") else COUNT_FORMAT
-        if fill is not None:
-            for position in range(1, len(headers) + 1):
-                sheet.cell(row_no, position).font = bold
-                sheet.cell(row_no, position).fill = fill
-
-    for position, header in enumerate(headers, start=1):
-        sheet.cell(1, position, header)
-        sheet.column_dimensions[get_column_letter(position)].width = max(len(header) + 2, 12)
-    for position in range(1, len(headers) + 1):
-        sheet.cell(1, position).font = bold
-        sheet.cell(1, position).fill = yellow
-    sheet.freeze_panes = "C2"
-    row_no, grand = 2, dict.fromkeys(CLAIM_TAT_COLUMNS, 0)
-    for account in sorted({a for a, _ in rows}):
-        total = dict.fromkeys(CLAIM_TAT_COLUMNS, 0)
-        for month in sorted(m for a, m in rows if a == account):
-            line(row_no, account, month, rows[(account, month)])
-            for header in CLAIM_TAT_COLUMNS:
-                total[header] += rows[(account, month)][header]
-                grand[header] += rows[(account, month)][header]
-            row_no += 1
-        line(row_no, account, "TOTAL", total, blue)
-        row_no += 2
-    line(row_no, "ALL", "GRAND TOTAL", grand, yellow)
-    sheet.cell(row_no + 2, 1, "WITHIN TAT: raised within 7 days of the Delivery Challan Date, or from day 60 "
-                              "to day 90 after the Return Created Date for a return still in transit.")
-    sheet.cell(row_no + 3, 1, "Amounts are FWD B2B Invoice Amt of the claimed lines; G4 PAID AMT is what AJIO "
-                              "paid (not reversed by an IC).")
 
 
 def write_summary(workbook, column_of, records, record_index, row_values=None):
