@@ -125,6 +125,7 @@ def test_myntra_reports_asks_anew_when_the_orders_data_is_short(monkeypatch):
             return []
     monkeypatch.setattr(sources, "myntra_portal", lambda a: Portal())
     monkeypatch.setattr(mp, "save_to_worker", lambda *a: True)
+    monkeypatch.setattr(pipeline, "ask_spf_windows", lambda *a, **k: [])   # the five only (SPF windows: own test)
     made, notes, _ = pipeline.make_account("MAIN", date(2026, 11, 15), 1)
     assert notes == [] and set(made) == set(pipeline.REPORTS)
     assert sorted(fresh_asks) == sorted(pipeline.REPORTS[k] for k in pipeline.RANGE_DAYS)

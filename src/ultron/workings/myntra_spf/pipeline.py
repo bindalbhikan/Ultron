@@ -78,15 +78,14 @@ def fetch_account(account: str, today: date, dest: Path, notes: list[str],
                   ticketed: dict[str, set[str]] | None = None, cached: dict | None = None,
                   details: dict | None = None, pay_from: date | None = None,
                   sjit: dict[str, list[dict]] | None = None) -> None:
-    """The account's returns, delivery and order reports into dest. Different reports are asked
-    for together; the same report again only after the cooldown. Jobs for the same dates are reused.
+    """The account's returns, delivery and order reports into dest. The 9:30 AM reports run asks for
+    every daily window (myntra_reports.ask_spf_windows), so they are only reused here; a window not on
+    the portal is asked for, different reports together, the same report again only after the cooldown,
+    a refused one up to 3 times.
 
     old_orders: older order-report months for returns that still have no ORDER AMOUNT. They never
-    hold up the run: a report already on the portal is just downloaded, at most
-    MYNTRA_SPF_OLD_ORDERS_NEW (1) new one is asked for per run, after the daily ones, and is
-    waited for only MYNTRA_SPF_OLD_WAIT_MINUTES (10); the rest, a refusal or a report not ready
-    in time are left to the next runs. Daily reports refused are asked again after the cooldown,
-    up to 3 times.
+    hold up the run: a finished job on the portal is downloaded; at most MYNTRA_SPF_OLD_ORDERS_NEW (1)
+    new one is asked for, without a cooldown wait, and never waited for: the next run downloads it.
 
     ticketed: filled with the order lines that have an SPF ticket on the portal (the tickets are
     also written into dest as a ticket report). Left out when they could not be read, so no
@@ -103,7 +102,7 @@ def fetch_account(account: str, today: date, dest: Path, notes: list[str],
         folder.mkdir(parents=True, exist_ok=True)
         (folder / name).write_bytes(data)
     left: list[str] = []
-    old_jobs, ask_old = [], []
+    ask_old = []
     listed = portal.jobs(100) if old_orders else []
     for a, b in old_orders or []:
         job = mp.exact_job(listed, mp.REPORT_ID, a, b)
@@ -116,15 +115,13 @@ def fetch_account(account: str, today: date, dest: Path, notes: list[str],
             except Exception as exc:  # noqa: BLE001 - expired link: asked for again
                 log.warning("%s old order report %s..%s not downloaded: %s", account, a, b, exc)
         elif job and not any(f in status for f in mp.FAILED):
-            old_jobs.append(job)             # still running: collected below
+            left.append(f"{a:%b %Y}")        # still running: downloaded by the next run, never waited for
             continue
         ask_old.append((a, b))
     cap = num("MYNTRA_SPF_OLD_ORDERS_NEW", 1)
     left += [f"{a:%b %Y}" for a, _ in ask_old[cap:]]
-    queues = [[(rid, a, b, False) for a, b in ranges] for rid, ranges in _windows(today).items()]
-    for q in queues:
-        if q and q[0][0] == mp.REPORT_ID:
-            q.extend((mp.REPORT_ID, a, b, True) for a, b in ask_old[:cap])
+    # the daily windows were asked for by the 9:30 AM reports run (myntra_reports.ask_spf_windows): reused here
+    queues = [[(rid, a, b) for a, b in ranges] for rid, ranges in _windows(today).items()]
     tries: dict[tuple, int] = {}
     jobs = []
     while any(queues):
@@ -132,7 +129,7 @@ def fetch_account(account: str, today: date, dest: Path, notes: list[str],
         for q in queues:
             if not q:
                 continue
-            rid, a, b, old = q[0]
+            rid, a, b = q[0]
             job = mp.exact_job(portal.jobs(100), rid, a, b)
             if not job:
                 asked = True                     # a refusal too: the next one of this report waits
@@ -146,16 +143,12 @@ def fetch_account(account: str, today: date, dest: Path, notes: list[str],
                         notes.append(f"{account} SJIT returns report {a}..{b} refused, no SJIT claim from it today")
                         q.pop(0)
                         continue
-                    if old:
-                        left.append(f"{a:%b %Y}")
-                        q.pop(0)
-                        continue
                     if tries[key] < 3:
                         continue                 # stays first: asked again after the cooldown
                     notes.append(f"{account} report {rid} {a}..{b}: {str(exc)[:80]}")
                     q.pop(0)
                     continue
-            (old_jobs if old else jobs).append(job)
+            jobs.append(job)
             q.pop(0)
         if asked and any(queues):
             log.info("%s: waiting for the report cooldown", account)
@@ -166,13 +159,16 @@ def fetch_account(account: str, today: date, dest: Path, notes: list[str],
             save(job, name, data)
         except Exception as exc:  # noqa: BLE001
             notes.append(f"{account} report job {job.get('id')}: {str(exc)[:80]}")
-    for job in old_jobs:                         # no regenerating: a next run finds the job done
+    # an older order month: asked for once, never waited for (no cooldown wait, no polling); the next run
+    # downloads the finished job (owner, 9 Dec 2026: these waits held MAIN's run up to 26 minutes a day)
+    for a, b in ask_old[:cap]:
         try:
-            name, data = portal.collect(job, wait_minutes=num("MYNTRA_SPF_OLD_WAIT_MINUTES", 10))
-            (dest / name).write_bytes(data)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("%s old order report job %s left to the next run: %s", account, job.get("id"), exc)
-            left.append(str((job.get("queryParams") or {}).get("reportStartDate", job.get("id"))))
+            portal.schedule(a, b, mp.REPORT_ID, cooldown_wait=0)
+        except Exception as exc:  # noqa: BLE001 - asked again by the next run
+            if isinstance(exc, mp.SessionExpired):
+                raise
+            log.warning("%s old order report %s..%s not asked for: %s", account, a, b, exc)
+        left.append(f"{a:%b %Y}")
     if left:
         notes.append(f"{account}: older order reports still to fetch (next runs): {', '.join(left)}")
     if ticketed is not None:

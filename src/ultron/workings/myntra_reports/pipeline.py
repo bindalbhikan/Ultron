@@ -115,6 +115,38 @@ def delivery_split(delivery, orders=None, status: "pl.DataFrame | None" = None) 
             "CANCELLED": cancelled, "TOTAL": ours.height}
 
 
+def spf_windows(day: date) -> list[tuple[int, date, date]]:
+    """The SPF master's (10 AM) report windows that the five reports here do not cover: the orders 31-60
+    days back and the SJIT returns report (70). Asked for here, so SPF only reuses them (owner, 9 Dec 2026:
+    the 15-minute cooldown of a report SPF asked for itself held the SPF run up to 40 minutes a day)."""
+    from ..myntra_spf.pipeline import _windows
+    ours = {(rid, day - timedelta(days=RANGE_DAYS[label] - 1), day) for label, rid in REPORTS.items() if label in RANGE_DAYS}
+    return [(rid, a, b) for rid, ranges in _windows(day + timedelta(days=1)).items() for a, b in ranges
+            if (rid, a, b) not in ours]
+
+
+def ask_spf_windows(portal, account: str, day: date, first: bool) -> list[str]:
+    """Ask for the SPF windows not on the portal yet. first (with the five, before they are waited for): no
+    cooldown waits, a refusal is left to the second call; second (after them): a cooldown is waited out.
+    Nothing is waited for or downloaded: the SPF run collects the jobs. Notes for windows not asked for."""
+    from ..portals import myntra as mp
+    left = []
+    for rid, a, b in spf_windows(day):
+        if mp.exact_job(portal.jobs(100), rid, a, b):
+            continue
+        if first and rid in REPORTS.values():
+            continue                     # the same report as one of the five: after the cooldown
+        try:
+            portal.schedule(a, b, rid, cooldown_wait=0 if first else mp.COOLDOWN_MINUTES)
+        except Exception as exc:  # noqa: BLE001 - SPF asks for it itself then
+            if isinstance(exc, mp.SessionExpired):
+                raise
+            if not first:
+                log.warning("%s SPF report %s %s..%s not asked for: %s", account, rid, a, b, exc)
+                left.append(f"{account} SPF report {rid} {a:%d %b}..{b:%d %b}: {str(exc)[:80]}")
+    return left
+
+
 def make_account(account: str, day: date, wait_minutes: int) -> tuple[dict[str, str], list[str], dict[str, dict]]:
     """The account's five reports made on the portal and waited for (nothing saved): ({label: what was
     made}, notes for reports not made, {label: its done job})."""
@@ -141,6 +173,8 @@ def make_account(account: str, day: date, wait_minutes: int) -> tuple[dict[str, 
                     raise
                 log.warning("%s %s not asked for: %s", account, label, exc)
                 errors[label] = str(exc)
+        if attempt == 1:
+            ask_spf_windows(portal, account, day, first=True)
         deadline = time.time() + wait_minutes * 60
         for label, job in jobs.items():
             if attempt == 1 and label != "Orders" and label in stale:
@@ -166,8 +200,9 @@ def make_account(account: str, day: date, wait_minutes: int) -> tuple[dict[str, 
                     raise
                 log.warning("%s %s not made: %s", account, label, exc)
                 errors[label] = str(exc)
+    spf_left = ask_spf_windows(portal, account, day, first=False)
     mp.save_to_worker(env, portal.cookies(), account)
-    return made, [f"{account} {label}: {e[:100]}" for label, e in errors.items()], done
+    return made, [f"{account} {label}: {e[:100]}" for label, e in errors.items()] + spf_left, done
 
 
 def delivery_day(delivery: "pl.DataFrame") -> "pl.Expr":

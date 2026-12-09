@@ -33,6 +33,11 @@ had only 23 of the day's 239 MAIN orders.) By hand: run the workflow (`date` = a
   snapshots of today. Different reports are asked for together; a job already on the portal for the
   same dates (or a snapshot of today) is reused. Each job is waited for until it is done
   (`MYNTRA_REPORT_WAIT_MINUTES`, 40), without downloading it.
+* **The SPF master's other windows** (owner, 9 Dec 2026: "a report that is not there is made at 9:30 too, SPF reuses it"):
+  the orders 31-60 days back and the SJIT returns report (70) windows (`ask_spf_windows`, from
+  `myntra_spf.pipeline._windows`). Report 70 is asked for with the five (a different report: no cooldown),
+  the rest after the five are done (a cooldown is waited out). Not waited for or downloaded: the 10 AM SPF
+  run collects them, so it waits for no cooldown of its own. One not asked for is named on Telegram.
 * Who uses these jobs (nobody asks for them again): the SPF master at 10 AM (orders, returns, deliveries
   of the 30 days), the morning report (waits for the orders job, `ask=False`), the daily sale and the
   courier scorecard (`MyntraPortal.reports`: a job covering the days), the portal sale (`covering_job`,

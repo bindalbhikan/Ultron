@@ -2,7 +2,8 @@
 
 **When**: 10:00 AM the master, on the report jobs the 9:30 AM `myntra-reports` run asks for (the 30-day orders,
 returns 12 and delivery 84 jobs are the same; since 16 Nov 2026 the 7 AM `--request` run is dropped, by hand only).
-The older order window (31-60 days) is still asked for by the master itself.
+The older order window (31-60 days) and the SJIT returns report (70) windows are asked for by the 9:30 AM run too
+(owner, 9 Dec 2026: the master only reuses them; asking for them itself cost up to 40 minutes of report cooldowns a day).
 On demand: `/myntraspf`.
 
 **Result**: `AGENT WORK/SPF CLAIMS/MYNTRA SPF MASTER.xlsx` (PPMP) and, its own file, `MYNTRA SJIT SPF MASTER.xlsx`
@@ -144,9 +145,9 @@ On demand: `/myntraspf`.
   value (18 Oct: MAIN 4,306, DBCC 1,544, FMCC 177). Each run works out, from the master, the
   calendar months of order reports those returns need (45 days before each return up to it,
   `MYNTRA_SPF_ORDER_LOOKBACK`) and fetches them: a report already on the portal is only
-  downloaded; at most `MYNTRA_SPF_OLD_ORDERS_NEW` (1) new one per account per run, asked for after
-  the daily reports and waited for only `MYNTRA_SPF_OLD_WAIT_MINUTES` (10); the rest, refusals
-  and reports not ready in time are left to the next runs (named in the notes), so they never
+  downloaded; at most `MYNTRA_SPF_OLD_ORDERS_NEW` (1) new one per account per run is asked for, with
+  no cooldown wait, and never waited for (9 Dec 2026): the next run downloads the finished job. The rest,
+  refusals and jobs still running are left to the next runs (named in the notes), so they never
   hold up the run (19 Oct: 3 per run with retries and 45-minute waits ran past the 150-minute
   job limit). A value once filled stays in the master.
 * **SJIT and FBM orders are not worked on the sheets** (`NOT_WORKED_MODELS`; their in-transit claims: above): their rows stay on the sheets,
