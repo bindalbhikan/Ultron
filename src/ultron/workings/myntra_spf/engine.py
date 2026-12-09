@@ -180,6 +180,18 @@ PARKED_ACCOUNT = 'ACCOUNT'
 PARKED = {}
 
 
+def all_master_rows(path, account):
+    """master_rows of the master at path and of the bot's data file next to it (the SJIT / FBM rows, 9 Dec 2026)."""
+    for p in (path, os.path.join(os.path.dirname(str(path)), DATA_NAME)):
+        if not os.path.exists(p):
+            continue
+        wb = openpyxl.load_workbook(p, read_only=True)
+        try:
+            yield from master_rows(wb, account)
+        finally:
+            wb.close()
+
+
 def master_rows(wb, account):
     """Every row of one account in an openpyxl master (read_only): its account sheet, then its
     rows on the in-transit sheet (and the old hidden one). Each row as {header: value}."""
@@ -288,7 +300,9 @@ GRN_MARKERS = {'Voucher No.', 'Order Tracking Id', 'Stock Type'}
 # The ERP's dispatch export: one row per parcel that left the warehouse
 DISPATCH_MARKERS = {'Voucher No.', 'Order ID', 'Created By', 'Order Portal Name'}
 # The courier POD sheet: RETURN and PICKUP sheets of Tracking ID / DATE / TYPE
-POD_MARKERS = {'Tracking ID', 'TYPE', 'Source File'}
+# (the AGENT WORK/RETURN PODS sheet has no 'Source File' column: requiring it left every POD column stale
+# until 9 Dec 2026)
+POD_MARKERS = {'Tracking ID', 'DATE', 'TYPE'}
 
 
 def detect_kind(headers):
@@ -1735,12 +1749,19 @@ def read_old_master():
     verbatim instead of being regenerated.
     """
     base = {s: {} for s in SHEETS}
-    if not os.path.exists(MASTER):
-        return base
+    # the master, then the SJIT / FBM rows kept in the bot's data file (9 Dec 2026)
+    for path in (MASTER, DATA):
+        if os.path.exists(path):
+            _read_old_rows(path, base)
+    return base
+
+
+def _read_old_rows(path, base):
+    """The rows of one master-shaped workbook into base (see read_old_master)."""
     # openpyxl, not the fast engine: this is the one file read for its formula TEXT
     # rather than its values, and calamine only ever returns values. read_only keeps it
     # to a row-by-row scan instead of building a cell object for all 1.6M cells.
-    wb = openpyxl.load_workbook(MASTER, read_only=True, data_only=False)
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=False)
     for sheet in SHEETS + [PARKED_SHEET] + OLD_PARKED_SHEETS:
         if sheet not in wb.sheetnames:
             continue
@@ -1795,7 +1816,6 @@ def read_old_master():
             rec['_kind'] = 'DELIVERED' if rec.get('deliver_to_seller_date') else 'TRANSIT'
             base[name][k] = rec
     wb.close()
-    return base
 
 
 # --------------------------------------------------------------------------- write
@@ -2440,43 +2460,16 @@ def drop_duplicates(data):
         PARKED[name] = keep
 
 
-def write_master(data):
-    """Write the workbook.
-
-    xlsxwriter, not openpyxl: 47k rows x 36 columns is ~1.7M cells and openpyxl builds
-    a Python object for each one. In constant_memory mode each row is serialised the
-    moment it is written and then dropped, so the sheet never sits in memory - the one
-    rule that imposes is that rows have to be written in order, which is why the
-    SUBTOTAL band (row 1) is written before the headers and the data.
-    """
-    install_formula_fast_path()
-    drop_duplicates(data)
-    # read before the old master is overwritten
-    log = input_log()
-    old_tickets = read_old_tickets()
-    ticket_compensation(data, old_tickets)
-    ticket_not_picked(data, old_tickets)
-    for rec in [r for name in SHEETS for r in data.get(name, []) + PARKED.get(name, [])]:
-        rec['_calc'] = row_values(rec)        # each formula's value, saved with it
-    wb = xlsxwriter.Workbook(MASTER, {'constant_memory': True,
-                                      'default_date_format': 'dd-mm-yyyy'})
-    f = build_formats(wb)
-    # the summary sheet first - xlsxwriter keeps sheets in creation order; no DATE SUMMARY / CLAIM TAT
-    # sheets (owner, 9 Dec 2026)
-    ws, r = write_summary(wb, f, data, SUMMARY_SHEET, SUMMARY_COLS, False)
-    # coverage looks at every return, the in-transit sheet's too
-    full = {name: data[name] + PARKED.get(name, []) for name in SHEETS}
-    write_coverage(ws, f, r + 3, log, full)
-
+def write_row_sheets(wb, f, data, parked):
+    """The account sheets (data: name -> rows), then the in-transit returns of all three (parked: name -> rows;
+    ACCOUNT as the last column, so every formula column is where it is on the account sheets)."""
     col_fmt = [cell_format(f, h) for h in HEADERS]
     # Which columns hold what, decided once for all three sheets. Per cell this was
     # three isinstance checks and a dict lookup, 1.7M times over.
     is_date = [h in DATE_COLS or h in DTIME_COLS for h in HEADERS]
     is_formula = [h in FORMULA_COLS for h in HEADERS]
-    # the account sheets, then the in-transit returns of all three (ACCOUNT as the last column,
-    # so every formula column is where it is on the account sheets)
-    transit = [(name, rec) for name in SHEETS for rec in PARKED.get(name, [])]
-    sheets = [(name, [(None, rec) for rec in data[name]]) for name in SHEETS]
+    transit = [(name, rec) for name in SHEETS for rec in parked.get(name, [])]
+    sheets = [(name, [(None, rec) for rec in data.get(name, [])]) for name in SHEETS]
     if transit:
         sheets.append((PARKED_SHEET, transit))
     acc_col = len(HEADERS)
@@ -2523,12 +2516,54 @@ def write_master(data):
                     ws.write(row, i, v)
         if rows:
             ws.autofilter(HEADER_ROW - 1, 0, last - 1, len(HEADERS) - (0 if name == PARKED_SHEET else 1))
+
+
+def not_worked_row(rec):
+    """An SJIT / FBM row: not claimed through the PPMP flow, kept in the bot's data file."""
+    return str(rec.get('model') or '').upper() in NOT_WORKED_MODELS
+
+
+def write_master(data):
+    """Write the workbook.
+
+    xlsxwriter, not openpyxl: 47k rows x 36 columns is ~1.7M cells and openpyxl builds
+    a Python object for each one. In constant_memory mode each row is serialised the
+    moment it is written and then dropped, so the sheet never sits in memory - the one
+    rule that imposes is that rows have to be written in order, which is why the
+    SUBTOTAL band (row 1) is written before the headers and the data.
+    """
+    install_formula_fast_path()
+    drop_duplicates(data)
+    # read before the old master is overwritten
+    log = input_log()
+    old_tickets = read_old_tickets()
+    ticket_compensation(data, old_tickets)
+    ticket_not_picked(data, old_tickets)
+    for rec in [r for name in SHEETS for r in data.get(name, []) + PARKED.get(name, [])]:
+        rec['_calc'] = row_values(rec)        # each formula's value, saved with it
+    wb = xlsxwriter.Workbook(MASTER, {'constant_memory': True,
+                                      'default_date_format': 'dd-mm-yyyy'})
+    f = build_formats(wb)
+    # the summary sheet first - xlsxwriter keeps sheets in creation order; no DATE SUMMARY / CLAIM TAT
+    # sheets (owner, 9 Dec 2026)
+    ws, r = write_summary(wb, f, data, SUMMARY_SHEET, SUMMARY_COLS, False)
+    # coverage looks at every return, the in-transit sheet's too
+    full = {name: data[name] + PARKED.get(name, []) for name in SHEETS}
+    write_coverage(ws, f, r + 3, log, full)
+
+    # SJIT / FBM rows are not worked here: they are kept in the bot's data file (the SJIT master is built from
+    # them), not on the PPMP master's sheets (owner, 9 Dec 2026)
+    ppmp = {n: [r for r in data[n] if not not_worked_row(r)] for n in SHEETS}
+    ppmp_parked = {n: [r for r in PARKED.get(n, []) if not not_worked_row(r)] for n in SHEETS}
+    write_row_sheets(wb, f, ppmp, ppmp_parked)
     wb.close()
     # TICKETS and INPUT LOG go to the bot's data file, not the master (owner, 9 Dec 2026)
     data_wb = xlsxwriter.Workbook(DATA, {'default_date_format': 'dd-mm-yyyy'})
     df = build_formats(data_wb)
     write_ticket_details(data_wb, df, old_tickets)
     write_input_log(data_wb, df, log)
+    write_row_sheets(data_wb, df, {n: [r for r in data[n] if not_worked_row(r)] for n in SHEETS},
+                     {n: [r for r in PARKED.get(n, []) if not_worked_row(r)] for n in SHEETS})
     if not data_wb.worksheets():
         data_wb.add_worksheet(INPUT_LOG_SHEET)
     data_wb.close()

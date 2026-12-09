@@ -25,7 +25,10 @@ the old master's sheets are read once (`engine._data_book`).
   from Drive `SPF/MYNTRA/input`: Ticket1 and older payment exports per account (by hand, optional), MANUAL RETURN, LEGACY MASTER. The courier POD sheet comes from Drive
   `AGENT WORK/RETURN PODS/MYNTRA RETURN PICKUP POD.xlsx` (owner, 9 Dec 2026; no longer a copy in the input folder)
   -> PICKUP POD / RETURN POD / RETURN POD DATE, the last columns, refreshed every run. When it cannot be read the
-  columns keep their old values, it is named on Telegram and no claim or dispute goes out that day.
+  columns keep their old values, it is named on Telegram and no claim or dispute goes out that day. The sheet is
+  known by its headers Tracking ID / DATE / TYPE (sheets RETURN and PICKUP). Until 9 Dec 2026 a `Source File` column
+  was required too, which this sheet does not have: the POD columns were not refreshed (on 9 Dec, 2,771 returns showed
+  RETURN POD = NO with a courier return POD on the sheet; about 7,000 rows were wrong in all).
 * **RETURN IN TRANSIT sheet** (owner, 24 Nov 2026: **the portal decides the sheet**): every return
   the portal has not delivered back to us (no `deliver_to_seller_date`, no "Delivered" in the status;
   received in ERP / OMSGuru, SPF paid or with no portal status all the same), whatever its age, is
@@ -138,7 +141,10 @@ the old master's sheets are read once (`engine._data_book`).
     claimed again): once the item's GRN is 182 to 238 days old, it is still `SHIPPED` and the claim has no dispute,
     the dispute is opened (comment: the GRN date, its age, not returned nor settled). Live with `MYNTRA_SPF_DISPUTE=1`.
     On 9 Dec 2026 none of the 819 was old enough; the first reach 182 days about 27 Jan 2027.
-  * The SJIT / FBM rows stay NON ELIGIBLE on the sheets and out of the summaries (below): only the claims are new.
+  * **The SJIT / FBM rows are not on the PPMP master** (owner, 9 Dec 2026: they have their own master). The engine
+    keeps them in `MYNTRA SPF BOT DATA.xlsx` (sheets MAIN / DBCC / FMCC / RETURN IN TRANSIT, the master's layout;
+    `engine.write_row_sheets`, read back by `read_old_master`), and the SJIT master and the SJIT claim checks read
+    them from there (`engine.all_master_rows`, `sjit_master.build`). They stay NON ELIGIBLE and out of the summaries.
   * **Their own file, laid out like the PPMP master** (owner, 25 Nov 2026: "alag master sheet ... same me mat karo",
     "MYNTRA SPF MASTER iske jaise same chahiye"): `AGENT WORK/SPF CLAIMS/MYNTRA SJIT SPF MASTER.xlsx`
     (`sjit_master.py`), rebuilt after the PPMP master's last engine run, on the previous SJIT master from Drive (made

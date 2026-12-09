@@ -137,16 +137,14 @@ def candidates(path: Path, today: date, ticketed: dict[str, set[str]], skip: set
     courier POD, which an SJIT claim leaves alone too. transit (filled when given): account ->
     order lines whose return is still in transit on the master (not delivered back, not received,
     no ticket, no POD): the only ones an SJIT claim may be raised on (owner, 26 Nov 2026)."""
-    from openpyxl import load_workbook
-    from .engine import SHEETS, is_delivered_status, master_rows, norm
+    from .engine import SHEETS, all_master_rows, is_delivered_status, norm
     from .pipeline import final_status
-    wb = load_workbook(path, read_only=True)
     out: dict[str, dict[str, list[str]]] = {}
     for name in SHEETS:          # the account sheet and its rows on the RETURN IN TRANSIT sheet
         seen: set[str] = set()
         moving: set[str] = set()
         stopped: set[str] = set()    # a line with any row back, received or ticketed is never in transit
-        for r in master_rows(wb, name):
+        for r in all_master_rows(path, name):       # the SJIT / FBM rows from the bot's data file too
             key = (norm(r.get("order_line_id")), norm(r.get("return_id")))
             done = key in skip or not _blank(r.get("TICKET ID")) or _settled(r)
             # SJIT only: a sale paid out with no return debit ("Payment Received") gets no SJIT claim - Myntra
@@ -167,7 +165,6 @@ def candidates(path: Path, today: date, ticketed: dict[str, set[str]], skip: set
                 out.setdefault(name, {}).setdefault(cat, []).append(oli)
         if transit is not None:
             transit[name] = moving - stopped
-    wb.close()
     return out
 
 

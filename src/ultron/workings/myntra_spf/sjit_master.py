@@ -2,7 +2,7 @@
 not in the PPMP master, laid out like MYNTRA SPF MASTER), Drive AGENT WORK/SPF CLAIMS, rebuilt by every
 myntra-spf run after the PPMP master.
 
-Its rows are the PPMP master's SJIT / FBM rows (model SJIT or FBM, which that master keeps NON ELIGIBLE and out
+Its rows are the engine's SJIT / FBM rows (kept in MYNTRA SPF BOT DATA.xlsx, not on the PPMP master since 9 Dec 2026) (model SJIT or FBM, which that master keeps NON ELIGIBLE and out
 of its summaries): every column as the engine fills it (order amount, settlement, return debit, SPF paid, UTR,
 PODs), with the claim columns taken from the SJIT claims instead (CLAIM STATUS, CLAIM TYPE, TICKET ID, CLAIM TAT,
 STATUS, REJECTION REASON) and five SJIT columns at the end (FACT CORE ITEM ID, MYNTRA STOCK, LAST CHECKED,
@@ -414,6 +414,13 @@ def build(ppmp: Path, work: Path, today: date, sjit: dict[str, list[dict]], out:
     claims. sjit: account -> its SJIT tickets; out: raise_due_claims' sjit_out; previous: the last SJIT master."""
     from .engine import SHEETS
     book = read_book(ppmp)
+    # the SJIT / FBM rows are kept in the PPMP bot's data file next to the master (9 Dec 2026)
+    from .engine import DATA_NAME
+    for name, (dh, rows) in read_book(ppmp.with_name(DATA_NAME)).items():
+        if name in ("TICKETS", "INPUT LOG"):
+            continue
+        head, have = book.get(name, (dh, []))
+        book[name] = (head, have + rows)
     accounts = list(SHEETS) + sorted(a for a in set(sjit) | {p.name for p in (work / "sjit").glob("*") if p.is_dir()}
                                      if a not in SHEETS)
     head, per, transit = sjit_rows(book, accounts)
