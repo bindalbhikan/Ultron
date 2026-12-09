@@ -8,9 +8,9 @@ PODs), with the claim columns taken from the SJIT claims instead (CLAIM STATUS, 
 STATUS, REJECTION REASON) and five SJIT columns at the end (FACT CORE ITEM ID, MYNTRA STOCK, LAST CHECKED,
 BOT RESULT, BOT JOB). An item of the SJIT returns report the master does not have yet gets a short row.
 
-Sheets as in the PPMP master: SUMMARY (account x return month), DATE SUMMARY (account x return day), CLAIM TAT
-(account x claim month), one sheet per account, RETURN IN TRANSIT, TICKETS (the SJIT claims), INPUT LOG (the SJIT
-returns reports read). The figures are values (the PPMP master's are COUNTIFS formulas over the same columns).
+Sheets as in the PPMP master: SUMMARY (account x return month), one sheet per account, RETURN IN TRANSIT. The
+bot's TICKETS (the SJIT claims) and INPUT LOG (the SJIT returns reports read) go to MYNTRA SJIT SPF BOT DATA.xlsx
+next to it (owner, 9 Dec 2026: no DATE SUMMARY / CLAIM TAT / TICKETS / INPUT LOG in the master). The figures are values (the PPMP master's are COUNTIFS formulas over the same columns).
 The bot owns the file: an edit made on Drive is not kept.
 """
 from __future__ import annotations
@@ -25,6 +25,7 @@ from . import tickets as tk
 log = logging.getLogger(__name__)
 
 SJIT_MASTER = "MYNTRA SJIT SPF MASTER.xlsx"
+SJIT_DATA = "MYNTRA SJIT SPF BOT DATA.xlsx"    # TICKETS + INPUT LOG, out of the master (owner, 9 Dec 2026)
 MODELS = {"SJIT", "FBM"}
 TRANSIT_SHEET = "RETURN IN TRANSIT"        # engine.PARKED_SHEET; its rows name their account in ACCOUNT
 SJIT_COLS = ["FACT CORE ITEM ID", "MYNTRA STOCK", "LAST CHECKED", "BOT RESULT", "BOT JOB"]
@@ -310,10 +311,15 @@ def _blocks(groups: dict[tuple, dict], cols: list[str]) -> list[tuple[str, dict]
 
 def write(dest: Path, account_head: list[str], per: dict[str, list[dict]], transit_head: list[str],
           transit: list[dict], sums: tuple, tix: list[dict], input_log: list[dict]) -> None:
+    """The master (SUMMARY, the account sheets, RETURN IN TRANSIT) to dest and the bot's TICKETS / INPUT LOG to
+    SJIT_DATA next to it (no DATE SUMMARY / CLAIM TAT sheets: owner, 9 Dec 2026)."""
     import xlsxwriter
     dest.parent.mkdir(parents=True, exist_ok=True)
-    wb = xlsxwriter.Workbook(str(dest), {"strings_to_numbers": False, "strings_to_formulas": False,
-                                         "strings_to_urls": False, "nan_inf_to_errors": True})
+    opts = {"strings_to_numbers": False, "strings_to_formulas": False, "strings_to_urls": False,
+            "nan_inf_to_errors": True}
+    data_wb = xlsxwriter.Workbook(str(dest.with_name(SJIT_DATA)), opts)
+    data_head = data_wb.add_format({"bold": True, "bg_color": YELLOW, "border": 1})
+    wb = xlsxwriter.Workbook(str(dest), opts)
     f = {"head": wb.add_format({"bold": True, "bg_color": YELLOW, "border": 1}),
          "plain_head": wb.add_format({"bold": True, "border": 1}),
          "sub": wb.add_format({"bold": True, "bg_color": BLUE, "num_format": "0.00"}),
@@ -378,9 +384,9 @@ def write(dest: Path, account_head: list[str], per: dict[str, list[dict]], trans
         ws.autofilter(1, 0, max(1, len(rows) + 1), len(cols) - 1)
 
     def table(name, cols, rows, freeze=(1, 2), widths=None):
-        ws = wb.add_worksheet(name)
+        ws = data_wb.add_worksheet(name)
         for c, h in enumerate(cols):
-            ws.write_string(0, c, h, f["head"])
+            ws.write_string(0, c, h, data_head)
             ws.set_column(c, c, (widths or {}).get(h, 14.7))
         for r, row in enumerate(rows, 1):
             for c, h in enumerate(cols):
@@ -389,8 +395,6 @@ def write(dest: Path, account_head: list[str], per: dict[str, list[dict]], trans
         ws.autofilter(0, 0, max(0, len(rows)), len(cols) - 1)
 
     summary("SUMMARY", SUMMARY_COLS, sums[0])
-    summary("DATE SUMMARY", DATE_COLS, sums[1])
-    summary("CLAIM TAT", TAT_COLS, sums[2])
     for account, rows in per.items():
         master_sheet(account, account_head, rows)
     master_sheet(TRANSIT_SHEET, transit_head, transit)
@@ -399,6 +403,7 @@ def write(dest: Path, account_head: list[str], per: dict[str, list[dict]], trans
                                               "REASON": 40.7, "DESCRIPTION": 40.7, "FACT CORE ITEM ID": 18.7})
     table("INPUT LOG", LOG_COLS, input_log, freeze=(1, 0), widths={"REPORT": 20.7, "FILE": 42.7})
     wb.close()
+    data_wb.close()
 
 
 # ------------------------------------------------------------------ build / publish
@@ -422,7 +427,9 @@ def build(ppmp: Path, work: Path, today: date, sjit: dict[str, list[dict]], out:
             if _s(r.get("FACT CORE ITEM ID")) and _id(r.get("order_line_id")):
                 prev[(_s(r.get("ACCOUNT")) or name, _id(r.get("order_line_id")))] = r
     items: dict[tuple[str, str], dict] = {}
-    input_log = list(old.get("INPUT LOG", ([], []))[1])
+    old_data = previous.with_name(SJIT_DATA) if previous else None
+    old_data = read_book(old_data) if old_data and old_data.exists() else old     # before 9 Dec 2026: in the master
+    input_log = list(old_data.get("INPUT LOG", ([], []))[1])
     for account in accounts:
         folder = work / "sjit" / account
         for r in tk.sjit_returns(folder):
@@ -481,16 +488,20 @@ def publish(work: Path, today: date, sjit: dict[str, list[dict]], out: dict[str,
     folder = agent_folder(SPF_CLAIMS) if upload else None
     try:
         if folder:
-            folder.download(SJIT_MASTER, prev)
+            if not prev.exists():
+                folder.download(SJIT_MASTER, prev)
+            folder.download(SJIT_DATA, prev.with_name(SJIT_DATA))
         stats = build(ppmp or work / "MYNTRA SPF MASTER.xlsx", work, today, sjit, out, prev, dest, why_not)
     except Exception as exc:  # noqa: BLE001 - the PPMP master still goes out
         log.exception("SJIT master not built")
         notes.append(f"SJIT SPF master not built: {str(exc)[:100]}")
         return None
     (output_dir("myntra_spf") / SJIT_MASTER).write_bytes(dest.read_bytes())
+    (output_dir("myntra_spf") / SJIT_DATA).write_bytes(dest.with_name(SJIT_DATA).read_bytes())
     if folder:
         try:
             folder.put(dest, XLSX)
+            folder.put(dest.with_name(SJIT_DATA), XLSX)
         except Exception as exc:  # noqa: BLE001
             log.exception("SJIT master not uploaded")
             notes.append(f"SJIT SPF master not uploaded: {str(exc)[:100]}")

@@ -46,6 +46,7 @@ from . import payments, tickets
 log = logging.getLogger("bindal.myntra_spf")
 
 MASTER_NAME = "MYNTRA SPF MASTER.xlsx"
+DATA_NAME = "MYNTRA SPF BOT DATA.xlsx"        # the bot's TICKETS + INPUT LOG, next to the master (9 Dec 2026)
 ACCOUNTS = list(MYNTRA_ACCOUNTS)
 DELIVERY_REPORT_ID = 84            # Return_Delivery_Report
 COOLDOWN_SECONDS = 15 * 60 + 45
@@ -669,6 +670,19 @@ def upload_master(master: DriveFile, work: Path, oms: dict, details: dict,
         run_engine(work, oms, details)
 
 
+def upload_data(folder, work: Path, notes: list[str]) -> None:
+    """The bot's data file (TICKETS, INPUT LOG) back to AGENT WORK/SPF CLAIMS; a failure is named, the master
+    is already out (the next run then reads the older data file and reads the claims again)."""
+    from ..core.drive import XLSX
+    if not folder or not (work / DATA_NAME).exists():
+        return
+    try:
+        folder.put(work / DATA_NAME, XLSX)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("%s not uploaded", DATA_NAME)
+        notes.append(f"{DATA_NAME} not uploaded: {str(exc)[:100]}")
+
+
 # ------------------------------------------------------------------ run
 
 def run(args) -> int:
@@ -678,13 +692,16 @@ def run(args) -> int:
         return 0
     if not env("MYNTRA_SPF_FOLDER_ID"):
         raise RuntimeError("MYNTRA_SPF_FOLDER_ID (Drive folder SPF/MYNTRA) not set")
-    from ..core.drive import spf_master
+    from ..core.drive import SPF_CLAIMS, agent_folder, spf_master
     folder = DriveFolder(env("MYNTRA_SPF_FOLDER_ID"))      # the hand inputs (input/)
     master = spf_master(MASTER_NAME)                         # AGENT WORK/SPF CLAIMS
     work = Path(tempfile.mkdtemp(prefix="myntra_spf_"))
     inp = work / "input"
     master.download(work / MASTER_NAME, need_edit=not args.no_upload)
     notes: list[str] = []
+    data_folder = agent_folder(SPF_CLAIMS)
+    if data_folder and not data_folder.download(DATA_NAME, work / DATA_NAME):
+        log.info("%s not on Drive yet: TICKETS / INPUT LOG read from the master once", DATA_NAME)
     log.info("Hand inputs from Drive: %s", hand_inputs(folder, inp))
     try:
         pod_ok = pod_sheet(inp)
@@ -776,14 +793,17 @@ def run(args) -> int:
                         why_not=f"{', '.join(paused)} not read" if paused else "", ppmp=work / MASTER_NAME)
     waiting = {a: sum(d.get("NEEDS OUR REPLY") == "YES" for d in rows) for a, rows in details.items()}
     if any(waiting.values()):
-        notes.insert(0, "SPF claims awaiting our response (TICKETS sheet): "
+        notes.insert(0, "SPF claims awaiting our response (TICKETS in MYNTRA SPF BOT DATA): "
                      + ", ".join(f"{a} {n}" for a, n in waiting.items() if n))
     out = output_dir("myntra_spf")
     shutil.copy2(work / MASTER_NAME, out / MASTER_NAME)
+    if (work / DATA_NAME).exists():
+        shutil.copy2(work / DATA_NAME, out / DATA_NAME)
     if args.no_upload:
         notes.append("not uploaded to Drive (test run): output/myntra_spf")
     else:
         upload_master(master, work, oms, details, notes)
+        upload_data(data_folder, work, notes)
     text = summary_text(work / MASTER_NAME, notes)
     print(text) if args.no_telegram else telegram.send(text)
     try:

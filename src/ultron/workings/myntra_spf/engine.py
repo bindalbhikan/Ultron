@@ -136,6 +136,18 @@ import xlsxwriter
 # The bot points this at a work folder (MYNTRA_SPF_DIR) holding input/ and the master
 HERE = os.environ.get('MYNTRA_SPF_DIR') or os.path.dirname(os.path.abspath(__file__))
 MASTER = os.path.join(HERE, 'MYNTRA SPF MASTER.xlsx')
+# The bot's own memory between runs (TICKETS, INPUT LOG), out of the master (owner, 9 Dec 2026)
+DATA_NAME = 'MYNTRA SPF BOT DATA.xlsx'
+DATA = os.path.join(HERE, DATA_NAME)
+
+
+def _data_book(sheet):
+    """The workbook holding the bot's sheet: the data file, else (before the first run that wrote it) the
+    master, where it used to be."""
+    for path in (DATA, MASTER):
+        if os.path.exists(path) and sheet in _sheet_names(path):
+            return path
+    return None
 INPUT_DIR = os.path.join(HERE, 'input')
 BACKUP_KEEP = 10
 
@@ -2098,11 +2110,6 @@ SUMMARY_COLS = [
     ('CLAIM DONE', 'count', None, [('CLAIM STATUS', 'CLAIM DONE')]),
     ('SPF PAID AMT', 'sum', 'SPF PAID', []),
 ]
-# The day-wise sheet has ~750 rows, so it carries only the columns that answer "what is
-# still open from that day" - enough to act on without making Excel crawl.
-DATE_SUMMARY_COLS = [c for c in SUMMARY_COLS if c[0] in (
-    'TOTAL RETURNS', 'RETURN RECEIVED', 'IN TRANSIT', 'IN TRANSIT AMT', 'DELIVERED PENDING',
-    'DELIVERED PENDING AMT', 'ELIGIBLE CLAIMS', 'ELIGIBLE CLAIM AMT')]
 
 
 def _kind(kind):
@@ -2110,7 +2117,6 @@ def _kind(kind):
     where, _, base = kind.rpartition('_')
     return where, base
 SUMMARY_SHEET = 'SUMMARY'
-DATE_SUMMARY_SHEET = 'DATE SUMMARY'
 # SJIT and FBM orders are not worked for SPF: no claim, no OMSGuru check, left out of both
 # summaries - only the rest (PPMP) is totalled. Their rows stay on the account sheets.
 NOT_WORKED_MODELS = ['SJIT', 'FBM']
@@ -2118,23 +2124,10 @@ SUMMARY_EXCLUDE_MODELS = NOT_WORKED_MODELS
 
 
 
-# ------------------------------------------------------------------- claim TAT sheet
-# Every claim raised (a TICKET ID on an account sheet), by account and the month the
-# ticket was created: how many, and how many inside the SPF policy window -
-#   delivered back (deliver_to_seller_date) -> raised within 7 days of the delivery
-#   never delivered back                    -> raised from day 60 to day 120 after
-#                                              return_created_date
-# with what became of them. Myntra order lines are one unit each, so QTY = claims.
-# Worked out here as values (the ticket's date is not on the account sheets).
-CLAIM_TAT_SHEET = 'CLAIM TAT'
-CLAIM_TAT_COLS = ['CLAIMS RAISED', 'CLAIM QTY', 'CLAIM AMT', 'WITHIN TAT', 'WITHIN TAT QTY',
-                  'WITHIN TAT AMT', 'OUTSIDE TAT', 'OUTSIDE TAT QTY', 'OUTSIDE TAT AMT',
-                  'ACCEPTED', 'ACCEPTED AMT', 'PAID', 'PAID AMT', 'SPF PAID AMT',
-                  'REJECTED', 'REJECTED AMT', 'OPEN', 'OPEN AMT']
-CLAIM_PAID_STATUSES = {'PAYMENT_COMPLETED'}
-CLAIM_ACCEPTED_STATUSES = {'ACCEPT', 'INVOICE_CREATED', 'INVOICE_INITIATED', 'PAYMENT_INITIATED'}
-
-
+# ------------------------------------------------------------------- claim TAT
+# The CLAIM TAT column: was the claim raised inside the SPF policy window (delivered back -> within 7 days of
+# the delivery; never delivered back -> day 60 to 120 after return_created_date). The CLAIM TAT and DATE
+# SUMMARY sheets were dropped (owner, 9 Dec 2026).
 def claim_tat(rec):
     """WITHIN / OUTSIDE the policy window for the claim on this row, '' when its date is unknown."""
     raised = rec.get('_ticket_created')
@@ -2147,83 +2140,6 @@ def claim_tat(rec):
     if not isinstance(created, dt.datetime):
         return ''
     return 'WITHIN' if 60 <= (raised.date() - created.date()).days <= 120 else 'OUTSIDE'
-
-
-def claim_outcome(rec):
-    st = norm(rec.get('STATUS'))
-    if st in CLAIM_PAID_STATUSES or rec.get('SPF PAID') is not None:
-        return 'PAID'
-    if st in CLAIM_ACCEPTED_STATUSES:
-        return 'ACCEPTED'
-    if st == 'REJECT':
-        return 'REJECTED'
-    return 'OPEN'
-
-
-def claim_tat_rows(data):
-    """{(account, month): {column: value}} over every row with a ticket."""
-    out = {}
-    for name in SHEETS:
-        for rec in data[name]:
-            tid = rec.get('TICKET ID')
-            if tid in (None, ''):
-                continue
-            raised = rec.get('_ticket_created')
-            month = (raised.strftime('%Y-%m') if isinstance(raised, dt.datetime)
-                     and raised != dt.datetime.min else 'NO DATE')
-            amt = rec.get('ORDER AMOUNT') if isinstance(rec.get('ORDER AMOUNT'), (int, float)) else 0
-            row = out.setdefault((name, month), dict.fromkeys(CLAIM_TAT_COLS, 0))
-            row['CLAIMS RAISED'] += 1
-            row['CLAIM QTY'] += 1
-            row['CLAIM AMT'] += amt
-            tat = claim_tat(rec) or str(rec.get('CLAIM TAT') or '').replace(' TAT', '')
-            if tat:
-                row['%s TAT' % tat] += 1
-                row['%s TAT QTY' % tat] += 1
-                row['%s TAT AMT' % tat] += amt
-            outcome = claim_outcome(rec)
-            row[outcome] += 1
-            row[outcome + ' AMT'] += amt
-            if isinstance(rec.get('SPF PAID'), (int, float)):
-                row['SPF PAID AMT'] += rec['SPF PAID']
-    return out
-
-
-def write_claim_tat(wb, f, data):
-    rows = claim_tat_rows(data)
-    ws = wb.add_worksheet(CLAIM_TAT_SHEET)
-    head = ['ACCOUNT', 'TICKET MONTH'] + CLAIM_TAT_COLS
-    for i, h in enumerate(head):
-        put(ws, 0, i, h, f['head_work'])
-        ws.set_column(i, i, 12 if i < 2 else 15)
-    ws.freeze_panes(1, 2)
-
-    def line(r, account, label, vals, tag=None):
-        put(ws, r, 0, account, f['tot_%s' % tag] if tag else None)
-        put(ws, r, 1, label, f['tot_%s' % tag] if tag else None)
-        for j, c in enumerate(CLAIM_TAT_COLS, start=2):
-            kind = 'amount' if c.endswith('AMT') else 'count'
-            put(ws, r, j, vals[c], f['tot_%s_%s' % (tag, kind)] if tag else f[kind])
-
-    r, grand = 1, dict.fromkeys(CLAIM_TAT_COLS, 0)
-    for name in SHEETS:
-        months = sorted(m for a, m in rows if a == name)
-        if not months:
-            continue
-        total = dict.fromkeys(CLAIM_TAT_COLS, 0)
-        for m in months:
-            line(r, name, m, rows[(name, m)])
-            for c in CLAIM_TAT_COLS:
-                total[c] += rows[(name, m)][c]
-                grand[c] += rows[(name, m)][c]
-            r += 1
-        line(r, name, 'TOTAL', total, 'mid')
-        r += 2
-    line(r, 'ALL', 'GRAND TOTAL', grand, 'grand')
-    r += 2
-    put(ws, r, 0, 'WITHIN TAT: raised within 7 days of the return delivered to us, or from day 60 to '
-                  'day 120 after the return was created when it never came back (SPF policy).')
-    put(ws, r + 1, 0, 'Amounts are ORDER AMOUNT of the claimed order lines; SPF PAID AMT is what Myntra paid.')
 
 
 def _summary_value(recs, bk, by_day, base, val, crit):
@@ -2386,9 +2302,10 @@ INPUT_LOG_COLS = ['ACCOUNT', 'REPORT', 'FROM', 'TO', 'FILE', 'PROCESSED ON']
 def read_input_log():
     """The INPUT LOG of the previous master, as (account, report, from, to, file,
     processed on) tuples."""
-    if not os.path.exists(MASTER) or INPUT_LOG_SHEET not in _sheet_names(MASTER):
+    path = _data_book(INPUT_LOG_SHEET)
+    if not path:
         return []
-    it = _iter_sheet(MASTER, INPUT_LOG_SHEET)
+    it = _iter_sheet(path, INPUT_LOG_SHEET)
     next(it, None)
     out = []
     for row in it:
@@ -2449,7 +2366,7 @@ def orders_missing(rows):
 
 def write_coverage(ws, f, r, log, data):
     """The date range of the reports processed so far, below the summary."""
-    put(ws, r - 1, 0, 'INPUT DATA COVERAGE (every report processed - see INPUT LOG)',
+    put(ws, r - 1, 0, 'INPUT DATA COVERAGE (every report processed - see INPUT LOG in %s)' % DATA_NAME,
         f['tot_grand'])
     r += 1
     for i, h in enumerate(['ACCOUNT', 'REPORT', 'FROM', 'TO', 'FILES', 'MISSING DATES',
@@ -2544,13 +2461,12 @@ def write_master(data):
     wb = xlsxwriter.Workbook(MASTER, {'constant_memory': True,
                                       'default_date_format': 'dd-mm-yyyy'})
     f = build_formats(wb)
-    # the two summary sheets first - xlsxwriter keeps sheets in creation order
+    # the summary sheet first - xlsxwriter keeps sheets in creation order; no DATE SUMMARY / CLAIM TAT
+    # sheets (owner, 9 Dec 2026)
     ws, r = write_summary(wb, f, data, SUMMARY_SHEET, SUMMARY_COLS, False)
-    # coverage and claim TAT look at every return, the in-transit sheet's too
+    # coverage looks at every return, the in-transit sheet's too
     full = {name: data[name] + PARKED.get(name, []) for name in SHEETS}
     write_coverage(ws, f, r + 3, log, full)
-    write_summary(wb, f, data, DATE_SUMMARY_SHEET, DATE_SUMMARY_COLS, True)
-    write_claim_tat(wb, f, full)
 
     col_fmt = [cell_format(f, h) for h in HEADERS]
     # Which columns hold what, decided once for all three sheets. Per cell this was
@@ -2607,9 +2523,15 @@ def write_master(data):
                     ws.write(row, i, v)
         if rows:
             ws.autofilter(HEADER_ROW - 1, 0, last - 1, len(HEADERS) - (0 if name == PARKED_SHEET else 1))
-    write_ticket_details(wb, f, old_tickets)
-    write_input_log(wb, f, log)
     wb.close()
+    # TICKETS and INPUT LOG go to the bot's data file, not the master (owner, 9 Dec 2026)
+    data_wb = xlsxwriter.Workbook(DATA, {'default_date_format': 'dd-mm-yyyy'})
+    df = build_formats(data_wb)
+    write_ticket_details(data_wb, df, old_tickets)
+    write_input_log(data_wb, df, log)
+    if not data_wb.worksheets():
+        data_wb.add_worksheet(INPUT_LOG_SHEET)
+    data_wb.close()
 
 
 def ticket_compensation(data, old_tickets=()):
@@ -2664,9 +2586,10 @@ def read_old_tickets():
     """The previous master's TICKETS sheet as dicts: carried over, so a run that did not read the
     portal's claims (the engine alone, or an account that failed) keeps the sheet."""
     from .tickets import DETAIL_SHEET
-    if not os.path.exists(MASTER) or DETAIL_SHEET not in _sheet_names(MASTER):
+    path = _data_book(DETAIL_SHEET)
+    if not path:
         return []
-    it = _iter_sheet(MASTER, DETAIL_SHEET)
+    it = _iter_sheet(path, DETAIL_SHEET)
     head = [str(h or '').strip() for h in next(it, [])]
     return [{h: v for h, v in zip(head, row) if h and v not in (None, '')}
             for row in it if any(v not in (None, '') for v in row)]

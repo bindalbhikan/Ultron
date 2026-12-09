@@ -182,8 +182,9 @@ def test_sjit_master_like_the_ppmp_master(tmp_path):
     dest = work / sjit_master.SJIT_MASTER
     stats = sjit_master.build(ppmp, work, TODAY, sjit, out, None, dest)
     wb = CalamineWorkbook.from_path(str(dest))
-    assert wb.sheet_names == ["SUMMARY", "DATE SUMMARY", "CLAIM TAT", "MAIN", "DBCC", "FMCC", "RETURN IN TRANSIT",
-                              "TICKETS", "INPUT LOG"]
+    assert wb.sheet_names == ["SUMMARY", "MAIN", "DBCC", "FMCC", "RETURN IN TRANSIT"]   # owner, 9 Dec 2026
+    data = CalamineWorkbook.from_path(str(work / sjit_master.SJIT_DATA))
+    assert data.sheet_names == ["TICKETS", "INPUT LOG"]
     main = wb.get_sheet_by_name("MAIN").to_python()
     head = main[1]
     rows = {int(r[head.index("order_line_id")]): dict(zip(head, r)) for r in main[2:]}
@@ -201,10 +202,8 @@ def test_sjit_master_like_the_ppmp_master(tmp_path):
     sh = summary[0]
     assert grand[sh.index("TOTAL RETURNS")] == 4 and grand[sh.index("CLAIM DONE")] == 1
     assert grand[sh.index("IN TRANSIT")] == 1 and grand[sh.index("RETURN RECEIVED")] == 1
-    tat = wb.get_sheet_by_name("CLAIM TAT").to_python()
-    assert next(r for r in tat if r[0] == "ALL")[tat[0].index("SPF PAID AMT")] == 450
     assert stats["MAIN"]["claims"] == 1 and stats["MAIN"]["eligible"] == 1
-    log = wb.get_sheet_by_name("INPUT LOG").to_python()
+    log = data.get_sheet_by_name("INPUT LOG").to_python()
     assert log[1][2] == "2026-08-01"
     # the next run keeps the item ids it learnt, also when the report no longer has them
     again = work / "again.xlsx"

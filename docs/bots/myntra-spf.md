@@ -9,8 +9,12 @@ On demand: `/myntraspf`.
 **Result**: `AGENT WORK/SPF CLAIMS/MYNTRA SPF MASTER.xlsx` (PPMP) and, its own file, `MYNTRA SJIT SPF MASTER.xlsx`
 (SJIT / FBM, below); the PPMP master found by name (`core/drive.py` `spf_master`; owner,
 24 Nov 2026: the final master is kept only there; the hand inputs stay in `SPF/MYNTRA/input`,
-`MYNTRA_SPF_FOLDER_ID`), sheets MAIN / DBCC / FMCC
-+ SUMMARY / DATE SUMMARY / INPUT LOG; claim aging per SPF POLICY v5 (formulas).
+`MYNTRA_SPF_FOLDER_ID`), sheets SUMMARY + MAIN / DBCC / FMCC (+ RETURN IN TRANSIT); claim aging per SPF POLICY v5
+(formulas). **The bot's own data** (owner, 9 Dec 2026: no DATE SUMMARY / CLAIM TAT / TICKETS / INPUT LOG sheets in the
+masters): the TICKETS (every recent / open claim, PICKUP CHECK, replies) and INPUT LOG (every report read) sheets are in
+`AGENT WORK/SPF CLAIMS/MYNTRA SPF BOT DATA.xlsx` (`engine.DATA`) and `MYNTRA SJIT SPF BOT DATA.xlsx`, downloaded and
+uploaded with the masters each run. The bot reads them back on the next run; while a data file is not on Drive yet,
+the old master's sheets are read once (`engine._data_book`).
 
 * Rules: the hand-run tool `SPF/MYNTRA/main.py` as `engine.py` (only its folder `MYNTRA_SPF_DIR`
   and an `OMS_RESULTS` hook added). The previous master is the base: rows update, never duplicate.
@@ -30,8 +34,8 @@ On demand: `/myntraspf`.
   row moves to its account sheet on the first run after the portal marks it delivered (until 24 Nov
   2026 a received or settled return went to the account sheet too). **RETURN MONTH**: the delivery
   month on the account sheets, the return / RTO created month on the in-transit sheet (until 24 Nov
-  2026 always the created month); the SUMMARY months follow it, DATE SUMMARY stays by created day.
-  SUMMARY / DATE SUMMARY stay one: every figure counts both sheets, plus an IN TRANSIT column. Claims, OMSGuru checks and the stats read both (`engine.master_rows`). Until
+  2026 always the created month); the SUMMARY months follow it.
+  SUMMARY stays one: every figure counts both sheets, plus an IN TRANSIT column. Claims, OMSGuru checks and the stats read both (`engine.master_rows`). Until
   30 Oct 2026 only the young ones (< 60 days) were set aside, on the hidden `YOUNG IN TRANSIT`
   sheet (still read once, then gone).
 * **SPF tickets from the portal**: every run reads each account's SPF tickets (all statuses,
@@ -144,9 +148,9 @@ On demand: `/myntraspf`.
     TICKET ID, CLAIM TAT, STATUS, REJECTION REASON from the SJIT claims, and FACT CORE ITEM ID, MYNTRA STOCK, LAST
     CHECKED, BOT RESULT, BOT JOB at the end; an item of the SJIT returns report the master does not have yet gets a
     short row (kept on later runs). Sheets as in the PPMP master: SUMMARY (account x return month, its columns),
-    DATE SUMMARY, CLAIM TAT (the SJIT claims by month), MAIN / DBCC / FMCC (+ an account with SJIT data not in the
-    engine's SHEETS), RETURN IN TRANSIT, TICKETS (the SJIT claims, the PPMP TICKETS columns + FACT CORE ITEM ID),
-    INPUT LOG (the SJIT returns reports read); yellow headers, SUBTOTAL row, frozen panes and filters as there.
+    MAIN / DBCC / FMCC (+ an account with SJIT data not in the engine's SHEETS), RETURN IN TRANSIT; TICKETS (the SJIT
+    claims, the PPMP TICKETS columns + FACT CORE ITEM ID) and INPUT LOG (the SJIT returns reports read) are in
+    `MYNTRA SJIT SPF BOT DATA.xlsx` next to it; yellow headers, SUBTOTAL row, frozen panes and filters as there.
     Figures are values (the PPMP master's are COUNTIFS formulas). An item's core id is learnt from the SJIT returns
     report (only the 61-120 day window each run) and kept from the previous file; older rows have none (BOT
     RESULT "NO FACT CORE ID"). Rebuilt 25 Nov 2026: MAIN 5,667 + DBCC 122 + in transit 226 rows, the same as the

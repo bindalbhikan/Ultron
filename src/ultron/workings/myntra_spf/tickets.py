@@ -796,8 +796,16 @@ def ticket_details(portal, account: str, rows: list[dict], cached: dict[str, dic
 
 
 def read_details(path: Path) -> dict[str, dict]:
-    """The previous master's TICKETS rows by ticket id (none when the sheet is not there)."""
+    """The previous TICKETS rows by ticket id (none when the sheet is not there): from the bot's data file next to
+    the master (MYNTRA SPF BOT DATA.xlsx, 9 Dec 2026), else the master itself, where the sheet used to be."""
     from openpyxl import load_workbook
+
+    from .engine import DATA_NAME
+    data = path.with_name(DATA_NAME)
+    if data.exists():
+        path = data
+    elif not path.exists():
+        return {}
     wb = load_workbook(path, read_only=True)
     try:
         if DETAIL_SHEET not in wb.sheetnames:
