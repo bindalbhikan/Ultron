@@ -6,7 +6,7 @@
 
 **Input**: Drive `AGENT WORK/READY STOCK ORDER TRACKING/READY STOCK MASTER SHEET.xlsx`, columns `SKU` (the style, e.g. `DRESS-YC-B40`) and `PARTY NAME`. An order line counts when its SKU is the style or the style with a size (`DRESS-YC-B40-L`).
 
-**Output**: `ORDER SHEET.xlsx` in the same folder, one sheet per order month (`DEC-26`): DATE (order date and time, `dd-mm-yyyy hh:mm AM/PM`), PORTAL (OMSGuru channel), ORDER ID (channel order id), SKU (with size), QTY, STATUS (OMSGuru's line status), REMARK (the team's: never changed).
+**Output**: `ORDER SHEET.xlsx` in the same folder, one sheet per order month (`DEC-26`): DATE (order date and time, `dd-mm-yyyy hh:mm AM/PM`), PACKLOG DATE (OMSGuru's SLA: the pack-by time; a sheet from before gets the column, blank until the order is read again; owner, 9 Dec 2026), PORTAL (OMSGuru channel), ORDER ID (channel order id), SKU (with size), QTY, STATUS (OMSGuru's line status), REMARK (the team's: never changed).
 
 **Steps**
 1. OMSGuru's order list, every warehouse and channel (`omsguru_orders.order_lines_range`), from `READY_STOCK_DAYS` days back (default 45, never before 1 Dec 2026; `--since` for a back-fill).

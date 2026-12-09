@@ -2,7 +2,7 @@
 
   Drive AGENT WORK/READY STOCK ORDER TRACKING/READY STOCK MASTER SHEET.xlsx   SKU, PARTY NAME: the ready stock SKUs
   Drive AGENT WORK/READY STOCK ORDER TRACKING/ORDER SHEET.xlsx                one sheet per order month (DEC-26):
-                                                                             DATE, PORTAL, ORDER ID, SKU, QTY, STATUS, REMARK
+                                                                             DATE, PACKLOG DATE, PORTAL, ORDER ID, SKU, QTY, STATUS, REMARK
 
 One row per order and SKU, never twice. Each run reads OMSGuru's order list (every warehouse, every channel) from
 READY_STOCK_DAYS days back (never before 1 Dec 2026), adds the new orders and sets the status of the ones it read
@@ -31,7 +31,9 @@ log = logging.getLogger("bindal.ready_stock_orders")
 FOLDER = "READY STOCK ORDER TRACKING"
 MASTER = "READY STOCK MASTER SHEET.xlsx"
 ORDERS = "ORDER SHEET.xlsx"
-HEAD = ["DATE", "PORTAL", "ORDER ID", "SKU", "QTY", "STATUS", "REMARK"]   # DATE: order date and time (owner, 8 Dec 2026)
+HEAD = ["DATE", "PACKLOG DATE", "PORTAL", "ORDER ID", "SKU", "QTY", "STATUS", "REMARK"]
+# DATE: order date and time (owner, 8 Dec 2026); PACKLOG DATE: OMSGuru's SLA, the pack-by time (owner, 9 Dec 2026)
+ADDED = {"PACKLOG DATE"}            # a column added later: a sheet written before it gets it blank
 FIRST_DAY = date(2026, 12, 1)       # the owner's start (8 Dec 2026)
 SHOW_SKUS = 10                      # more new-order SKUs than this go to Telegram as a sheet (owner, 8 Dec 2026)
 
@@ -80,15 +82,16 @@ def read_orders(path: Path | None) -> tuple[list[str], dict[str, list[list]]]:
             head = [norm(v) for v in rows[0]] if rows else []
             if not head:
                 continue
-            missing = [h for h in HEAD if h not in head]
+            missing = [h for h in HEAD if h not in head and h not in ADDED]
             if missing:
                 raise ValueError(f"{ORDERS} sheet {name} has no column {', '.join(missing)}: nothing changed")
-            idx = [head.index(h) for h in HEAD]
+            idx = [head.index(h) if h in head else None for h in HEAD]
             body = []
             for r in rows[1:]:
-                row = [r[i] if i < len(r) else "" for i in idx]
+                row = [r[i] if i is not None and i < len(r) else "" for i in idx]
                 if any(str(v).strip() for v in row if v is not None):
                     row[0] = as_when(row[0]) or row[0]
+                    row[1] = as_when(row[1]) or row[1]
                     body.append(row)
             names.append(name)
             out[name] = body
@@ -105,7 +108,7 @@ def is_ready(sku: str, skus: dict[str, str]) -> bool:
 
 
 def ready_lines(lines: list[dict], skus: dict[str, str], portals: dict[str, str]) -> dict[tuple[str, str], list]:
-    """(ORDER ID, SKU) -> [DATE, PORTAL, ORDER ID, SKU, QTY, STATUS] of the order lines of a ready stock style, SKU with
+    """(ORDER ID, SKU) -> [DATE, PACKLOG DATE, PORTAL, ORDER ID, SKU, QTY, STATUS] of the order lines of a ready stock style, SKU with
     its size. An order listed on two lines with the same SKU is one row: its pieces added, its statuses named."""
     out: dict[tuple[str, str], list] = {}
     for r in lines:
@@ -115,11 +118,12 @@ def ready_lines(lines: list[dict], skus: dict[str, str], portals: dict[str, str]
             key = (norm(r["order"]), sku)
             row = out.get(key)
             if row is None:
-                out[key] = [r["ordered"], portals.get(r["channel"], r["channel"]), r["order"], sku, qty, r["status"]]
+                out[key] = [r["ordered"], r.get("sla") or "", portals.get(r["channel"], r["channel"]), r["order"], sku, qty, r["status"]]
             else:
-                row[4] += qty
-                if r["status"] and r["status"] not in row[5].split(" / "):
-                    row[5] = f"{row[5]} / {r['status']}" if row[5] else r["status"]
+                row[5] += qty
+                row[1] = row[1] or r.get("sla") or ""
+                if r["status"] and r["status"] not in row[6].split(" / "):
+                    row[6] = f"{row[6]} / {r['status']}" if row[6] else r["status"]
     return out
 
 
@@ -132,7 +136,7 @@ def merge(names: list[str], sheets: dict[str, list[list]], found: dict[tuple[str
     for name in names:
         keep = []
         for row in sheets[name]:
-            key = (norm(row[2]), norm(row[3]))
+            key = (norm(row[3]), norm(row[4]))
             if key not in where:
                 where[key] = row
                 keep.append(row)
@@ -142,8 +146,9 @@ def merge(names: list[str], sheets: dict[str, list[list]], found: dict[tuple[str
     for key, new in found.items():
         row = where.get(key)
         if row is not None:
-            changed += str(row[5] or "") != new[5]
-            row[0], row[4], row[5] = new[0], new[4], new[5]   # DATE: the order time (rows from before had only the day)
+            changed += str(row[6] or "") != new[6]
+            row[0], row[5], row[6] = new[0], new[5], new[6]   # DATE: the order time (rows from before had only the day)
+            row[1] = new[1] or row[1]                          # PACKLOG DATE: OMSGuru's, else what the row had
             continue
         name = month_sheet(new[0])
         if name not in sheets:
@@ -152,7 +157,7 @@ def merge(names: list[str], sheets: dict[str, list[list]], found: dict[tuple[str
         sheets[name].append([*new, ""])
         added.append(new)
     for name in sheets:
-        sheets[name].sort(key=lambda r: (r[0] if isinstance(r[0], datetime) else datetime.max, str(r[2])))
+        sheets[name].sort(key=lambda r: (r[0] if isinstance(r[0], datetime) else datetime.max, str(r[3])))
     return names, sheets, added, changed
 
 
@@ -198,7 +203,7 @@ def run(args) -> int:
     print(text) if args.no_telegram else telegram.send(text)
     if units and not listed:
         sheet = write_sheets(work / f"NEW ORDERS {today:%d-%m-%Y}.xlsx",
-                             [("BY SKU", ["SKU", "QTY"], list(units.items())), ("NEW ORDERS", HEAD[:6], added)],
+                             [("BY SKU", ["SKU", "QTY"], list(units.items())), ("NEW ORDERS", HEAD[:7], added)],
                              bold_header=True, freeze=True, autofilter=True, auto_width=True, datetime_format="dd-mm-yyyy hh:mm AM/PM")
         if args.no_telegram:
             print(f"New orders sheet: {sheet}")
@@ -211,7 +216,7 @@ def new_units(added: list[list]) -> dict[str, int]:
     """SKU -> pieces of the new orders, most first."""
     out: dict[str, int] = {}
     for row in added:
-        out[row[3]] = out.get(row[3], 0) + int(row[4] or 0)
+        out[row[4]] = out.get(row[4], 0) + int(row[5] or 0)
     return dict(sorted(out.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
