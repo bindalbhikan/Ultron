@@ -53,7 +53,7 @@ On demand: `/myntraspf`.
   delivery" comment.
 * **"Not_Eligible_Item_not_picked_by_Myntra" rejections** (owner, 9 Dec 2026; MAIN 10791077): the claim's
   `trackingId` (the forward AWB, often an order not on the master at all) is tracked on the courier's site
-  (`awb_tracker`; MYSP AWBs are Ekart, MYSC / MYEC / MYEP have no public tracking). A pickup scan
+  (`awb_tracker`; all Myntra AWBs, MYSP / MYSC / MYEC / MYEP, are tracked on Ekart, which keeps a few months of history). A pickup scan
   (`PickupReceived` / `pickup from seller`) -> the dispute is opened with that scan in its comment. No pickup scan
   (e.g. NotPicked, then RTO) -> no dispute, TICKETS `PICKUP CHECK` = NOT PICKED BY MYNTRA and the master row's
   empty MANUAL RETURN STATUS = "Return Received (Not picked by Myntra)" (so FINAL RETURN STATUS = Return

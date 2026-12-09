@@ -114,6 +114,14 @@ class NotPicked(unittest.TestCase):
         self.assertIn("RECEIVED", tickets.NOT_PICKED_STATUS.upper())
 
 
+class MyntraAwbs(unittest.TestCase):
+    def test_myntra_forward_awbs_are_ekart(self):
+        from ultron.workings.awb_tracker import CourierRegistry
+        reg = CourierRegistry({})
+        for awb in ("MYSP1465289997", "MYSC1338070194", "MYEC1118968134", "MYEP1102835029"):
+            self.assertEqual(reg.resolve_name("", awb).name, "EKART", awb)
+
+
 class Pod(unittest.TestCase):
     def test_pod_sheet_comes_from_agent_work(self):
         folder = mock.Mock()
