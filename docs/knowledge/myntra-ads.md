@@ -8,9 +8,20 @@ call: `api/spectrum-advertising-api.myntra.com.md`. Not used by any working yet.
 
 - UI `https://advertising.myntra.com/ad-user/...`, API `https://spectrum-advertising-api.myntra.com/api/...`.
 - A separate Myntra ads login (one email login per brand ad account), **not** the partner portal
-  session (`partnersapi.myntrainfo.com` cookies do not work here). The login page itself was not in the
-  capture: the sign-in flow (password / OTP, which cookies) needs one more capture before a working
-  can log in by itself. Never bypass a CAPTCHA (AGENTS.md).
+  session (`partnersapi.myntrainfo.com` cookies do not work here). Sign-in (capture of 9 Dec 2026,
+  `api/accounts.myntra.com.md`): email + password, no OTP and no CAPTCHA seen, plain HTTP (no browser):
+  1. `GET https://accounts.myntra.com/login?cidx=<ads app id>&pageRequested=https://advertising.myntra.com`
+     (the ads app id starts `ads_myntra-`; the ads site sends the browser here).
+  2. `GET /_next/data/<build id>/emaillogin.json?cidx&pageRequested` -> `pageProps: {cidx, state, appName,
+     errorMessage}`. The build id changes with Myntra's releases: read it from the login page, never hard-code it.
+  3. `POST /emaillogin?cidx&pageRequested` JSON `{email, password, cidx, state}` -> `{status: SUCCESS,
+     body: {clientSide, redirectUrl}}`; a wrong password comes back in `errorMessage` / a non-SUCCESS status.
+  4. Follow `redirectUrl` = `https://spectrum-advertising-api.myntra.com/api/user/login/mintadvantage?back&cidx&
+     access_token&token_type&refresh_token`: it sets the ads session cookies, then every `/api/mint/...` call works.
+- Session ended: any call answers HTTP 403 `{statusType: ERROR, statusMessage: "Forbidden:Unauthorized"}`
+  (seen right after a logout) -> sign in again. `POST /api/user/logout/mintadvantage` (form `xsrf`) and
+  `accounts.myntra.com/logout` sign out: never called by a bot. If a CAPTCHA or OTP ever appears, report it,
+  never solve it (AGENTS.md).
 - Every API call sends the login cookies plus headers `x-myntra-app-name: mintadvantage`,
   `ad-account-id`, `business-account-id`, `X-Requested-With`. The page URL carries the same two ids as
   `bAccountId` / `aAccountId` (business account `BA…`, ad account `AA…`; values stay in `.env`, not here).

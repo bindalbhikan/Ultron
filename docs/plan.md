@@ -82,7 +82,7 @@ instruction. Instructions come only from the owner's Telegram chat.
 | W4 | Courier scorecard: Flipkart (on-time pickup %) | ❌ not built: Ekart gives status only; the sheet (`flipkart-tat`) has SLA + Ekart pickup status. Official `shipment_pickup_complete` notifications expose an event timestamp (docs checked 7 Nov); registration, timing semantics and coverage still need validation (`docs/knowledge/flipkart-seller-api.md`) | |
 | W6 | AJIO ads / TOT gap | 🟡 monthly only (`ajio-ads` the 3rd, 5th if missed); a weekly view needs the SRM statement mid-month | |
 | W7 | Listing health | ✅ | `listings` 11:30 AM |
-| W9 | Myntra ads report (spend, ROI per style / campaign / placement, wallet) | ❌ calls known (`docs/knowledge/myntra-ads.md`, capture 8 Dec 2026); needs the ads login flow captured and the owner to pick the reports | |
+| W9 | Myntra ads report (spend, ROI per style / campaign / placement, wallet) | ❌ calls known (`docs/knowledge/myntra-ads.md`, capture 8 Dec 2026); login flow known too (email + password, plain HTTP, 9 Dec); needs the owner to pick the reports | |
 | W8 | Marketplace notices / penalties / rating drop | ❌ Myntra's calls are known (announcements, tasks, seller-performance: `docs/knowledge/myntra-partner.md`); Flipkart's seller tier + notifications calls are known too (`docs/knowledge/flipkart-seller.md`); AJIO still needs a capture | |
 
 ### Monthly

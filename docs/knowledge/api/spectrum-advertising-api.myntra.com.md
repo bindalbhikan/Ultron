@@ -5,17 +5,17 @@ the portal's page in `docs/knowledge/`. Calls that change something (POST / PUT 
 save, approve, raise or push) are never made by the agent without the owner's approval.
 
 <!-- AUTO:catalogue -->
-Generated 09 Dec 2026 by `scripts/knowledge/learn_netcap.py` from myntra ads overview.json. Names only, no values.
+Generated 09 Dec 2026 by `scripts/knowledge/learn_netcap.py` from myntra ads overview.json, netcap-tab-2026-12-09T12-05-21-455Z.json. Names only, no values.
 
 ### `GET /api/boot/mintadvantage`
 
-- seen 1x, status 200, from page `/ad-user/home`
+- seen 3x, status 200, from page `/`, `/ad-user/home`
 - answer: `{__version, device: {isMobile, isDesktop}, baseUrl, config: {}, isStatsDEnabled, isBrowserStatsDEnabled, isPageLoadStatsDEnabled, isZipkinEnabled, zipkinBaseUrl, cidx, switches: {unity: {context.poll.interval, bootcall.ttl: {babylon}}, partnerportalui: {sellerCurationTilesEnabled, apps.status: {screens: {…}, roles: {…}, limits: {…}, message}, returns.batchsize, sellerOrders.cmsApiBatchSize, returns.rtoStatus: {RTO_INITIATED, RTO_CONFIRMED, RTO_IN_TRANSIT, RECEIVED_IN_REGIONAL_HANDOVER_CENTER, RECEIVED_AT_RETURNS_PROCESSING_CENTER, RTO_DISPATCHED, RECEIVED_IN_RETURNS_HUB, READY_FOR_PICKUP_BY_SELLER, DELIVERED_TO_SELLER / DELIVERED_TO_VENDOR, RTO_LOST / LOST_IN_RETURNS_HUB}, returns.customerReturnStatus: {RECEIVED_AT_RETURNS_PROCESSING_CENTER, ON_HOLD_WITH_RETURN_PROCESSING_CENTER, APPROVED_`
 - in the code: not used yet
 
 ### `GET /api/mint/accounts/ad-account/details`
 
-- seen 7x, status 200, from page `/ad-user/account-details`, `/ad-user/additional-reports`, `/ad-user/home`
+- seen 11x, status 200, from page `/ad-user/account-details`, `/ad-user/additional-reports`, `/ad-user/home`
 - query: `adAccountId`, `enrichPartnerDetails`
 - answer: `{status: {statusCode, statusMessage, statusType, totalCount}, data: {adAccountId, accountName, advertiserType, adAccountType, businessEntity, operationType, brandCodes: […], featuresList: […]}}`
 - in the code: not used yet
@@ -27,21 +27,21 @@ Generated 09 Dec 2026 by `scripts/knowledge/learn_netcap.py` from myntra ads ove
 
 ### `GET /api/mint/accounts/business-account/details`
 
-- seen 4x, status 200, from page `/ad-user/home`, `/ad-user/release-orders`
+- seen 6x, status 200, from page `/ad-user/home`, `/ad-user/release-orders`
 - query: `businessAccountId`
 - answer: `{status: {statusCode, statusMessage, statusType, totalCount}, data: {businessAccountId, businessAccountName, partnerAccountDetails: {addresses: [{…}], partnerContactPersons: [{…}], kycDocuments: [{…}]}, businessEntity}}`
 - in the code: not used yet
 
 ### `GET /api/mint/accounts/getAdAccountSummary`
 
-- seen 6x, status 200, from page `/ad-user/home`, `/ad-user/release-orders`
+- seen 10x, status 200, from page `/ad-user/home`, `/ad-user/release-orders`
 - query: `ad_account_id`
 - answer: `{status: {statusCode, statusType, statusMessage}, data: {profiles: [{type, value}], fc_balance, wallet_balance, fc_total_amount, campaign_count, live_campaign_count}}`
 - in the code: not used yet
 
 ### `POST /api/mint/accounts/menu-account-list`
 
-- seen 1x, status 200, from page `/ad-user/home`
+- seen 3x, status 200, from page `/ad-user/home`
 - body: `{accountIds}`
 - answer: `{status: {statusCode, statusMessage, statusType, totalCount}, data: {totalRecords, totalPages, pageNumber, records: [{businessAccountId, status, accountName, adFormats: […], createdAt, updatedAt, createdBy, updatedBy, adAccounts: [{…}]}], first, last, empty}}`
 - in the code: not used yet
@@ -104,14 +104,14 @@ Generated 09 Dec 2026 by `scripts/knowledge/learn_netcap.py` from myntra ads ove
 
 ### `GET /api/mint/getWalletSummary`
 
-- seen 1x, status 200, from page `/ad-user/home`
+- seen 4x, status 200, 403, from page `/ad-user/home`
 - query: `ad_account_id`
 - answer: `{status: {statusCode, statusType, statusMessage}, data: {ro_balance, fc_balance, live_ro_number, transactions_count, live_fc_count}}`
 - in the code: not used yet
 
 ### `POST /api/mint/khabri/getActionCards`
 
-- seen 2x, status 200, from page `/ad-user/home`
+- seen 4x, status 200, from page `/ad-user/home`
 - body: `{ad_account_id, pagination: {page, size}, filter: {insightIds: […]}}`
 - answer: `{status: {statusType, statusCode, statusMessage}, data: {cards: [{id, insightId, entityType, entityId, tag, title, description, ctaText, topicTags: […], renderType, createdAt}], page, size, totalCount, pillLabels: {aggregatedTags: [{…}], topicTags: [{…}]}}}`
 - in the code: not used yet
@@ -146,7 +146,7 @@ Generated 09 Dec 2026 by `scripts/knowledge/learn_netcap.py` from myntra ads ove
 
 ### `POST /api/mint/reporting/getSummary`
 
-- seen 9x, status 200, from page `/ad-user/home`, `/ad-user/product-listing-ads`, `/ad-user/product-listing-ads/{id}`
+- seen 11x, status 200, from page `/ad-user/home`, `/ad-user/product-listing-ads`, `/ad-user/product-listing-ads/{id}`
 - body: `{ad_account_id, date_filter: {start_date, end_date}}`
 - answer: `{status: {statusCode, statusType, statusMessage}, data: {detailed_summary: [{date, reporting_metrics: {…}}], status: {status_type, success: {code, message}, _success}, overall_summary: {impressions, clicks, ctr, units_sold, total_revenue, overall_roi, total_budget_spend}, last_updated_engagement_metrics, last_updated_revenue_metrics}}`
 - in the code: not used yet
@@ -156,6 +156,13 @@ Generated 09 Dec 2026 by `scripts/knowledge/learn_netcap.py` from myntra ads ove
 - seen 1x, status 200, from page `/ad-user/manage-users`
 - query: `accountId`, `pageSize`
 - answer: `{status: {statusCode, statusMessage, statusType}, data: {totalRecords, totalPages, pageNumber, records: [{uidx, role, invitedOn, email, userName}], first, last, empty}}`
+- in the code: not used yet
+
+### `POST /api/user/logout/mintadvantage`
+
+- seen 1x, status ?, from page `/ad-user/home`
+- query: `pageRequested`
+- body: `{xsrf}`
 - in the code: not used yet
 <!-- /AUTO:catalogue -->
 
