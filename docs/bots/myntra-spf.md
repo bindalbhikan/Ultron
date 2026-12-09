@@ -17,9 +17,10 @@ On demand: `/myntraspf`.
   account; **payments of the last `MYNTRA_SPF_PAY_DAYS` (150) per account, downloaded by the bot**
   (`payments.py`, the QUIRY payment export tool's method: every payout + its line CSV; Myntra's
   broken detail links are probed, repaired or replaced by the breakup API); ERP GRN + dispatch;
-  from Drive `SPF/MYNTRA/input`: Ticket1 and older payment exports per account (by hand, optional), MANUAL RETURN, LEGACY MASTER, and the courier POD sheet at the input
-  root (`MYNTRA RETURN PICKUP POD.xlsx` -> PICKUP POD / RETURN POD / RETURN POD DATE, the last
-  columns; refreshed every run, kept as they were when the file is missing).
+  from Drive `SPF/MYNTRA/input`: Ticket1 and older payment exports per account (by hand, optional), MANUAL RETURN, LEGACY MASTER. The courier POD sheet comes from Drive
+  `AGENT WORK/RETURN PODS/MYNTRA RETURN PICKUP POD.xlsx` (owner, 9 Dec 2026; no longer a copy in the input folder)
+  -> PICKUP POD / RETURN POD / RETURN POD DATE, the last columns, refreshed every run. When it cannot be read the
+  columns keep their old values, it is named on Telegram and no claim or dispute goes out that day.
 * **RETURN IN TRANSIT sheet** (owner, 24 Nov 2026: **the portal decides the sheet**): every return
   the portal has not delivered back to us (no `deliver_to_seller_date`, no "Delivered" in the status;
   received in ERP / OMSGuru, SPF paid or with no portal status all the same), whatever its age, is
@@ -43,8 +44,12 @@ On demand: `/myntraspf`.
 * **Disputes on rejected claims** (owner's rule, 4 Nov 2026: a claim stays alive until the return is
   received or the SPF is paid): a REJECT ticket is disputed when its master row has no FINAL RETURN
   STATUS or only Payment Received (OMSGuru results of this run included), no courier RETURN POD, is a worked order, was not
-  replaced by a newer ticket and is untouched for `MYNTRA_SPF_DISPUTE_DAYS` (7). As the portal's Open
-  Dispute box: `api/spf/createFwTicket`, reason Others; the claim turns AWAITING_AGENT_RESPONSE. Every
+  replaced by a newer ticket. It is disputed on the first run after the rejection (owner, 9 Dec 2026: MAIN
+  10817620 was rejected "Not_Eligible_ticket_raised_within_60_days_TAT" on 8 Dec, the bot then waited 7 days,
+  the owner disputed it by hand and it was approved); `MYNTRA_SPF_DISPUTE_DAYS` (default 0) can set a wait. As the
+  portal's Open Dispute box: `api/spf/createFwTicket`, reason Others; the claim turns AWAITING_AGENT_RESPONSE. A
+  60-day TAT rejection gets a comment saying it was raised past day 60, the rest the "not received, no proof of
+  delivery" comment. Every
   one due is opened (owner's rule, no cap), none when a source was not read. Live only with the
   repo variable `MYNTRA_SPF_DISPUTE=1`; otherwise the notes count them. The bot never closes a ticket.
   A REJECT claim that already has a dispute (`fwTicketId`, rejected again after it) is not disputed again: the

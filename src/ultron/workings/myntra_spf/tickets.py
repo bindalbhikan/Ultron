@@ -435,11 +435,23 @@ def reply_waiting(portal, account: str, rows: list[dict], live: bool) -> list[st
 DISPUTE_TEXT = ("Hi Team, this return has not been physically received at our warehouse and we have no proof of "
                 "delivery for it. Kindly re-check and approve the claim.")
 SUPERSEDED = re.compile(r"new .*ticket", re.I)     # rejected because a newer ticket took its place
+# Rejected as raised inside the 60-day TAT (MAIN 10817620, 8 Dec 2026: raised on day 61, approved after a reply)
+TAT_REJECT = re.compile(r"60[_ ]days", re.I)
+TAT_DISPUTE_TEXT = ("Hi Team, this claim was raised more than 60 days after the return / RTO was created, so it is "
+                    "within the claim window. The return has still not been physically received at our warehouse "
+                    "and we have no proof of delivery for it. Kindly re-check the dates and approve the claim.")
+
+
+def dispute_text(claim: dict) -> str:
+    """The dispute comment for the claim's rejection reason."""
+    reason = " ".join(str(claim.get(k) or "") for k in ("rejectReason", "rejectReasonDescription", "validationReason"))
+    return TAT_DISPUTE_TEXT if TAT_REJECT.search(reason) else DISPUTE_TEXT
 
 
 def dispute_due(row: dict, master: dict | None, today: date) -> bool:
     """A rejected claim to dispute today: on the master, not received or settled, no courier POD, a
-    worked order, not replaced by a newer ticket, and untouched for MYNTRA_SPF_DISPUTE_DAYS (7)."""
+    worked order, not replaced by a newer ticket. Disputed on the first run after the rejection (owner,
+    9 Dec 2026); MYNTRA_SPF_DISPUTE_DAYS (0) may make it wait that many days untouched."""
     from .pipeline import not_worked, resolved
     if row.get("STATUS") != "REJECT" or master is None or SUPERSEDED.search(str(row.get("REASON") or "")):
         return False
@@ -447,11 +459,14 @@ def dispute_due(row: dict, master: dict | None, today: date) -> bool:
         return False
     if row.get("CATEGORY") == CATEGORY_NAME[DELAYED] and env("MYNTRA_SPF_DISPUTE_DELAYED") != "1":
         return False
+    wait = num("MYNTRA_SPF_DISPUTE_DAYS", 0)
+    if wait <= 0:
+        return True
     try:
         updated = datetime.strptime(str(row.get("LAST UPDATED"))[:11], "%d-%b-%Y").date()
     except ValueError:
         return False
-    return (today - updated).days >= num("MYNTRA_SPF_DISPUTE_DAYS", 7)
+    return (today - updated).days >= wait
 
 
 def disputes(path: Path, today: date, details: dict[str, list[dict]], skip: set[tuple] = frozenset()) -> dict[str, list[str]]:
@@ -485,7 +500,7 @@ def open_disputes(portal, account: str, ids: list[str], live: bool) -> list[str]
                 # dispute (createFwTicket fails, 17 Nov 2026); named for the owner, the claim stays alive
                 again.append(str(tid))
                 continue
-            portal.spf_dispute(claim, DISPUTE_TEXT)
+            portal.spf_dispute(claim, dispute_text(claim))
             done += 1
             time.sleep(1.2)
         except Exception as exc:  # noqa: BLE001 - the next ticket still goes

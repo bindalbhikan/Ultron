@@ -36,9 +36,35 @@ class Due(unittest.TestCase):
         self.assertFalse(self.due(worked=False))
         self.assertFalse(self.due({"REASON": "Rejected due to new NON RBNR ticket creation (New ticket: 85)"}))
 
-    def test_touched_lately_or_no_date_waits(self):
-        self.assertFalse(self.due({"LAST UPDATED": "18-Nov-2026 10:00"}))
-        self.assertFalse(self.due({"LAST UPDATED": ""}))
+    def test_rejected_yesterday_is_due_at_once(self):
+        # MAIN 10817620 (8 Dec 2026): rejected, disputed by hand, approved; the bot waited 7 days
+        self.assertTrue(self.due({"LAST UPDATED": "19-Nov-2026 10:00"}))
+
+    def test_a_set_wait_still_holds(self):
+        with mock.patch.dict("os.environ", {"MYNTRA_SPF_DISPUTE_DAYS": "7"}):
+            self.assertFalse(self.due({"LAST UPDATED": "18-Nov-2026 10:00"}))
+            self.assertFalse(self.due({"LAST UPDATED": ""}))
+            self.assertTrue(self.due())
+
+
+class Text(unittest.TestCase):
+    def test_tat_rejection_gets_the_tat_reply(self):
+        self.assertIs(tickets.dispute_text({"rejectReason": "Not_Eligible_ticket_raised_within_60_days_TAT"}),
+                      tickets.TAT_DISPUTE_TEXT)
+        self.assertIs(tickets.dispute_text({"rejectReason": "Not_eligible_tat_less_than_120_days"}), tickets.DISPUTE_TEXT)
+        self.assertIs(tickets.dispute_text({}), tickets.DISPUTE_TEXT)
+
+
+class Pod(unittest.TestCase):
+    def test_pod_sheet_comes_from_agent_work(self):
+        folder = mock.Mock()
+        folder.download.return_value = Path("x")
+        with mock.patch("ultron.workings.core.drive.agent_folder", return_value=folder) as af:
+            self.assertTrue(pipeline.pod_sheet(Path("in")))
+        af.assert_called_once_with("RETURN PODS")
+        folder.download.assert_called_once_with("MYNTRA RETURN PICKUP POD.xlsx", Path("in") / "MYNTRA RETURN PICKUP POD.xlsx")
+        with mock.patch("ultron.workings.core.drive.agent_folder", return_value=None):
+            self.assertFalse(pipeline.pod_sheet(Path("in")))
 
 
 class Delayed(unittest.TestCase):

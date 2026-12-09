@@ -244,20 +244,28 @@ def fetch_erp(dest: Path) -> list[str]:
 
 # ------------------------------------------------------------------ Drive
 
+# The courier POD sheet (PICKUP POD / RETURN POD), kept up to date in Drive AGENT WORK/RETURN PODS
+# (owner, 9 Dec 2026: this sheet, not a copy dropped in SPF/MYNTRA/input)
+POD_FOLDER, POD_FILE = "RETURN PODS", "MYNTRA RETURN PICKUP POD.xlsx"
+
+
+def pod_sheet(dest: Path) -> bool:
+    """AGENT WORK/RETURN PODS/MYNTRA RETURN PICKUP POD.xlsx into dest; False when it is not there."""
+    from ..core.drive import agent_folder
+    folder = agent_folder(POD_FOLDER)
+    return bool(folder and folder.download(POD_FILE, dest / POD_FILE))
+
+
 def hand_inputs(folder: DriveFolder, dest: Path) -> list[str]:
     """From Drive SPF/MYNTRA/input: the files still dropped by hand (tickets, payments, manual
-    returns, legacy master, courier POD sheet). The portal report folders are fetched fresh
-    instead."""
+    returns, legacy master). The portal report folders are fetched fresh instead, the courier POD
+    sheet comes from AGENT WORK (pod_sheet)."""
     src = folder.subfolder("input")
     if not src:
         return []
     got = []
     for name, item in src.children().items():
         if item["mimeType"] != DriveFolder.FOLDER:
-            # the courier POD sheet sits at the input root (GRN / dispatch come from the ERP)
-            if "POD" in name.upper() and name.lower().endswith(".xlsx"):
-                src.download(name, dest / name)
-                got.append(name)
             continue
         sub = DriveFolder(item["id"], folder.http)
         if name in ACCOUNTS:
@@ -655,6 +663,13 @@ def run(args) -> int:
     master.download(work / MASTER_NAME, need_edit=not args.no_upload)
     notes: list[str] = []
     log.info("Hand inputs from Drive: %s", hand_inputs(folder, inp))
+    try:
+        pod_ok = pod_sheet(inp)
+    except Exception:  # noqa: BLE001 - named below, no claim or dispute without it
+        log.exception("POD sheet not read")
+        pod_ok = False
+    if not pod_ok:
+        notes.append(f"POD sheet AGENT WORK/{POD_FOLDER}/{POD_FILE} not read")
 
     today = date.today()
     try:
@@ -693,7 +708,7 @@ def run(args) -> int:
             notes.append(f"Myntra {name} reports not fetched, no SPF claim for it today: {str(exc)[:100]}")
             ticketed.pop(name, None)
             sjit.pop(name, None)
-    paused: list[str] = []
+    paused: list[str] = [] if pod_ok else ["POD sheet"]   # a returned parcel could look lost without it
     try:
         log.info("ERP: %s", erp.result())
     except Exception as exc:  # noqa: BLE001
