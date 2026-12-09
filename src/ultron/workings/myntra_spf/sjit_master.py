@@ -129,6 +129,32 @@ def sjit_rows(book: dict, accounts: list[str]) -> tuple[list[str], dict[str, lis
     return head, per, transit
 
 
+def previous_items(work: Path) -> dict[str, list[dict]]:
+    """account -> the items the SJIT master on Drive already knows (a FACT CORE ITEM ID), in the shape of
+    tickets.sjit_returns: an item seen once in the 63-120 day SJIT report stays a candidate up to its own
+    claim window (owner, 9 Dec 2026: 180-240 days from the GRN can come after the report's 120 days).
+    Downloaded to work/previous_sjit (publish then reads the same file)."""
+    from ..core.drive import SPF_CLAIMS, agent_folder
+    from ..portals.myntra import ACCOUNTS
+    prev = work / "previous_sjit" / SJIT_MASTER
+    folder = agent_folder(SPF_CLAIMS)
+    if not prev.exists() and not (folder and folder.download(SJIT_MASTER, prev)):
+        return {}
+    book = read_book(prev)
+    out: dict[str, list[dict]] = {}
+    sheets = [(a, rows) for a, (_, rows) in book.items() if a in ACCOUNTS]
+    sheets.append(("", book.get(TRANSIT_SHEET, ([], []))[1]))
+    for account, rows in sheets:
+        for r in rows:
+            core = _id(r.get("FACT CORE ITEM ID"))
+            acc = account or _s(r.get("ACCOUNT"))
+            if core and acc:
+                out.setdefault(acc, []).append({"core_item_id": core, "order_line_id": _id(r.get("order_line_id")),
+                                                "type": r.get("type"), "created": _day(r.get("return_created_date")),
+                                                "status": r.get("status")})
+    return out
+
+
 # ------------------------------------------------------------------ the rows
 
 def claim_status(row: dict, result: str, ticket: dict | None) -> str:

@@ -94,8 +94,10 @@ On demand: `/myntraspf`.
   are not considered after 30 Nov 2026) takes claims per item, by **Fact Core Item ID** = the `core_item_id` of the
   `SJIT_Customer_Returns_Report` (70, `partnerType SJIT`). That report holds the SJIT lines that the Seller Returns
   Report calls `FBM` (MAIN, 1-23 Nov 2026: 429 of them, matched on order line; its PPMP lines carry no core id).
-  * Each run asks for report 70 over the in-transit window (returns / RTOs created `MYNTRA_SPF_SJIT_AFTER_DAYS` 61 to
-    `MYNTRA_SPF_SJIT_MAX_DAYS` 120 days ago; an RTO's day is `order_rto_date`, its `return_created_date` is
+  * Report 70 covers returns / RTOs created `MYNTRA_SPF_SJIT_AFTER_DAYS` 63 to `MYNTRA_SPF_SJIT_REPORT_MAX_DAYS` 120
+    days ago (asked for by the 9:30 AM run). An item seen there once stays on the SJIT master and is a candidate again
+    every run (`sjit_master.previous_items`) up to `MYNTRA_SPF_SJIT_MAX_DAYS` (238) days after its return, so an item
+    whose GRN window opens after the report's 120 days is still claimed; an RTO's day is `order_rto_date`, its `return_created_date` is
     1970-01-01). The file goes to `<work>/sjit/<account>`, never into the engine's input. A refused request is
     named and skipped, never retried into the run.
   * Not claimed: an item with an SJIT claim (`getTickets?modelType=SJIT`, its `factCoreId` / order line), or whose
@@ -110,7 +112,12 @@ On demand: `/myntraspf`.
     that had come back, against 10 really in transit.
   * Each candidate is looked up live (`fetchNewClaimSJIT?factCoreId`): claimed only while `itemStatus` is
     `SHIPPED` (out of Myntra's warehouse: the return never came back; `STORED` = back in stock) and no claim is on
-    it. A lookup that fails is not claimed. At most `MYNTRA_SPF_SJIT_CHECK_MAX` (1000) lookups per account a run.
+    it, **and its GRN (inward) date was 182 to 238 days ago** (`sjit_grn_window`; owner, 9 Dec 2026). Myntra counts
+    ticket date - GRN date and takes 180 to 240 days: of 906 SJIT claims raised 25-30 Nov 2026, 819 were rejected
+    "Not_Eligible_Type3_TAT_within_180_days" and 2 "Type3_TAT_beyond_240_days" (2 days of margin, as PPMP 60 -> 63).
+    The date is the lookup's `inwardDate` (the claim page's `grnDate` is the same); none -> `NO GRN DATE`, not
+    claimed. BOT RESULT `GRN UNDER 182 DAYS` / `GRN OVER 238 DAYS` names the others. A lookup that fails is not
+    claimed. At most `MYNTRA_SPF_SJIT_CHECK_MAX` (1000) lookups per account a run.
   * Raised as the tool's bulk upload: an xlsx with one `FactCoreId` column (max 500) on the claims blob store, then
     `createRnrBulkTickets` with `modelType SJIT`, category `STN_GRN_AT_WAREHOUSE_NOT_SETTLED_NOR_RETURNED` (not
     settled nor returned; `MYNTRA_SPF_SJIT_CATEGORY` may name `INWARD_REJECTIONS_DELAY_IN_RETURNS` or
@@ -119,6 +126,14 @@ On demand: `/myntraspf`.
     rejected claim cannot be raised again; set on 25 Nov 2026, also in the three `.env` copies); otherwise the
     report counts the items due. `MYNTRA_SPF_SJIT_CATEGORY` (repo variable, unset) changes the category. Dry run on MAIN, 25 Nov 2026
     (younger window, only a 1-23 Nov report on hand): 47 of 60 checked still out of stock.
+  * **Sale paid out, no return** (owner, 9 Dec 2026): an order line whose FINAL RETURN STATUS is Payment Received gets
+    no SJIT claim: Myntra rejects it "Not_Eligible_Cx_dint_return_the_item_forward_settled" /
+    "Not_OK_Forward_Settlement_Completed_Reverse_Settlement_Not_Completed" (83 of the 906; their disputes were
+    rejected again). PPMP returns paid out are still claimed (owner, 24 Nov 2026).
+  * **Disputes on SJIT claims rejected under 180 days** (`tickets.sjit_tat_disputes`; a rejected item cannot be
+    claimed again): once the item's GRN is 182 to 238 days old, it is still `SHIPPED` and the claim has no dispute,
+    the dispute is opened (comment: the GRN date, its age, not returned nor settled). Live with `MYNTRA_SPF_DISPUTE=1`.
+    On 9 Dec 2026 none of the 819 was old enough; the first reach 182 days about 27 Jan 2027.
   * The SJIT / FBM rows stay NON ELIGIBLE on the sheets and out of the summaries (below): only the claims are new.
   * **Their own file, laid out like the PPMP master** (owner, 25 Nov 2026: "alag master sheet ... same me mat karo",
     "MYNTRA SPF MASTER iske jaise same chahiye"): `AGENT WORK/SPF CLAIMS/MYNTRA SJIT SPF MASTER.xlsx`

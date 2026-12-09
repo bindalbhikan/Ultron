@@ -139,6 +139,7 @@ def candidates(path: Path, today: date, ticketed: dict[str, set[str]], skip: set
     no ticket, no POD): the only ones an SJIT claim may be raised on (owner, 26 Nov 2026)."""
     from openpyxl import load_workbook
     from .engine import SHEETS, is_delivered_status, master_rows, norm
+    from .pipeline import final_status
     wb = load_workbook(path, read_only=True)
     out: dict[str, dict[str, list[str]]] = {}
     for name in SHEETS:          # the account sheet and its rows on the RETURN IN TRANSIT sheet
@@ -148,7 +149,10 @@ def candidates(path: Path, today: date, ticketed: dict[str, set[str]], skip: set
         for r in master_rows(wb, name):
             key = (norm(r.get("order_line_id")), norm(r.get("return_id")))
             done = key in skip or not _blank(r.get("TICKET ID")) or _settled(r)
-            if blocked is not None and done:
+            # SJIT only: a sale paid out with no return debit ("Payment Received") gets no SJIT claim - Myntra
+            # rejects it as "Cx_dint_return_the_item_forward_settled" (83 of 906, disputes rejected again; owner,
+            # 9 Dec 2026). PPMP returns paid out are still claimed (owner, 24 Nov 2026).
+            if blocked is not None and (done or final_status(r) == "Payment Received"):
                 blocked.setdefault(name, set()).add(key[0])
             if done or _day(r.get("deliver_to_seller_date")) or is_delivered_status(r.get("status")):
                 stopped.add(key[0])
@@ -224,13 +228,46 @@ SJIT_DUE = "DUE (claims off)"
 SJIT_FAILED = "NOT CHECKED (lookup failed)"
 SJIT_CAPPED = "NOT CHECKED (next run)"
 SJIT_NOT_RAISED = "DUE, RAISE FAILED"
+SJIT_NO_GRN = "NO GRN DATE"
+SJIT_GRN_YOUNG = "GRN UNDER 182 DAYS"
+SJIT_GRN_OLD = "GRN OVER 238 DAYS"
+# Myntra's SJIT window (owner, 9 Dec 2026; Myntra's reply and the rejections of 906 SJIT claims: 819
+# "Type3_TAT_within_180_days", 2 "Type3_TAT_beyond_240_days"): ticket date - GRN (inward) date 180 to 240 days,
+# claimed 182 to 238 days (2 days of margin, as the PPMP 60 -> 63)
+SJIT_TAT_REJECT = re.compile(r"TAT_within_180", re.I)
+SJIT_DISPUTE_TEXT = ("Hi Team, this item was GRN'd at your warehouse on {grn} ({age} days ago), so it is within the "
+                     "180-240 day window now, and it has neither been returned to us nor settled. Kindly re-check and "
+                     "approve the claim.")
 
 
 def sjit_window() -> tuple[int, int]:
-    """(first, last) age in days of an SJIT in-transit claim: MYNTRA_SPF_SJIT_AFTER_DAYS / _MAX_DAYS, else the
-    PPMP in-transit claims' 63 / 120."""
+    """(first, last) age in days of the return / RTO of an SJIT claim: MYNTRA_SPF_SJIT_AFTER_DAYS (63) /
+    MYNTRA_SPF_SJIT_MAX_DAYS (238: the return is never older than the GRN, whose limit is 238 days); the GRN
+    window decides (sjit_grn_window)."""
     return (num("MYNTRA_SPF_SJIT_AFTER_DAYS", num("MYNTRA_SPF_DELAY_AFTER_DAYS", 63)),
-            num("MYNTRA_SPF_SJIT_MAX_DAYS", num("MYNTRA_SPF_DELAY_MAX_DAYS", 120)))
+            num("MYNTRA_SPF_SJIT_MAX_DAYS", 238))
+
+
+def sjit_grn_window() -> tuple[int, int]:
+    """(first, last) days since the item's GRN (inward) date at Myntra for an SJIT claim: 182 / 238."""
+    return num("MYNTRA_SPF_SJIT_GRN_MIN_DAYS", 182), num("MYNTRA_SPF_SJIT_GRN_MAX_DAYS", 238)
+
+
+def sjit_grn_age(item: dict, today: date) -> int | None:
+    """Days since the item's GRN at Myntra (the SJIT tool's / claim's inwardDate, else grnDate), None without one."""
+    v = str(item.get("inwardDate") or item.get("grnDate") or "")[:10]
+    try:
+        return (today - date.fromisoformat(v)).days
+    except ValueError:
+        return None
+
+
+def sjit_grn_reason(age: int | None) -> str:
+    """Why the GRN age stops an SJIT claim today, or ""."""
+    if age is None:
+        return SJIT_NO_GRN
+    lo, hi = sjit_grn_window()
+    return SJIT_GRN_YOUNG if age < lo else SJIT_GRN_OLD if age > hi else ""
 
 
 def sjit_reason(r: dict, today: date, ticketed: set[str], blocked: set[str], transit: set[str]) -> str:
@@ -298,6 +335,10 @@ def raise_sjit_claims(portal, account: str, rows: list[dict], live: bool,
         if not (_blank(item.get("ticketId")) and _blank(item.get("issueCategory"))):
             res[core]["result"] = SJIT_CLAIMED           # a claim is already on the item
             return None
+        grn = sjit_grn_reason(sjit_grn_age(item, date.today()))
+        if grn:
+            res[core]["result"] = grn                    # outside Myntra's 180-240 days from GRN
+            return None
         res[core]["result"] = SJIT_DUE
         return core
 
@@ -307,7 +348,8 @@ def raise_sjit_claims(portal, account: str, rows: list[dict], live: bool,
     name = f"{account} SJIT/FBM {CATEGORY_NAME[cat]}"
     more = (f", {rest} left for the next run" if rest else "") + (f", {len(failed)} not checked" if failed else "")
     if not due:
-        return [f"{name}: none due of {len(todo)} checked (back in Myntra's stock or claimed){more}"]
+        return [f"{name}: none due of {len(todo)} checked (back in Myntra's stock, claimed, or GRN outside "
+                f"{'-'.join(map(str, sjit_grn_window()))} days){more}"]
     if not live:
         return [f"{name}: {len(due)} due of {len(todo)} checked (not raised: MYNTRA_SPF_SJIT_TICKETS is off){more}"]
     lines, jobs, raised = [], [], 0
@@ -600,6 +642,57 @@ def open_disputes(portal, account: str, ids: list[str], live: bool) -> list[str]
         lines.append(f"{account} SPF: {len(again)} rejected again after a dispute (the portal takes no second one; "
                      f"Partner Support): {', '.join(again[:20])}" + (" ..." if len(again) > 20 else ""))
     return lines
+
+
+def sjit_tat_disputes(portal, account: str, sjit_tickets: list[dict], live: bool, today: date) -> list[str]:
+    """SJIT claims rejected as raised within 180 days of the GRN ("Type3_TAT_within_180_days"; a rejected item
+    cannot be claimed again): disputed once the item's GRN age is in sjit_grn_window() and it is still out of
+    Myntra's stock (SJIT tool: SHIPPED), with no dispute on it yet (owner, 9 Dec 2026). Live with
+    MYNTRA_SPF_DISPUTE=1, else counted. Lines for the report."""
+    rejected = [t for t in sjit_tickets if str(t.get("status") or "").upper() == "REJECT"
+                and SJIT_TAT_REJECT.search(str(t.get("validationReason") or t.get("rejectReason") or "TAT_within_180"))]
+    if not rejected:
+        return []
+
+    def one(t):
+        try:
+            claim = portal.spf_claim(t.get("ticketId"))
+            if (claim.get("status") != "REJECT" or claim.get("fwTicketId")
+                    or not SJIT_TAT_REJECT.search(str(claim.get("validationReason") or ""))):
+                return None
+            age = sjit_grn_age(claim, today)
+            why = sjit_grn_reason(age)
+            if why:
+                return why
+            item = portal.spf_sjit_item(claim.get("factCoreId"))
+            if str(item.get("itemStatus") or "").upper() != "SHIPPED":
+                return SJIT_BACK
+            return claim, age
+        except Exception as exc:  # noqa: BLE001 - the next claim still goes
+            log.warning("%s SJIT %s not checked: %s", account, t.get("ticketId"), str(exc)[:80])
+            return SJIT_FAILED
+    with ThreadPoolExecutor(max_workers=num("MYNTRA_SPF_SJIT_WORKERS", 4)) as pool:
+        got = list(pool.map(one, rejected))
+    due = [g for g in got if isinstance(g, tuple)]
+    waits = {k: sum(1 for g in got if g == k) for k in (SJIT_GRN_YOUNG, SJIT_GRN_OLD, SJIT_BACK, SJIT_FAILED, SJIT_NO_GRN)}
+    rest = ", ".join(f"{n} {k.lower()}" for k, n in waits.items() if n)
+    name = f"{account} SJIT claims rejected under 180 days from GRN"
+    if not due:
+        return [f"{name}: none due for a dispute" + (f" ({rest})" if rest else "")]
+    if not live:
+        return [f"{name}: {len(due)} due for a dispute (MYNTRA_SPF_DISPUTE is off)" + (f"; {rest}" if rest else "")]
+    done, failed = [], 0
+    for claim, age in due:
+        try:
+            portal.spf_dispute(claim, SJIT_DISPUTE_TEXT.format(grn=str(claim.get("grnDate") or claim.get("inwardDate"))[:10],
+                                                               age=age))
+            done.append(str(claim.get("ticketId")))
+            time.sleep(1.2)
+        except Exception as exc:  # noqa: BLE001 - the next claim still goes
+            log.warning("%s SJIT %s dispute failed: %s", account, claim.get("ticketId"), exc)
+            failed += 1
+    return [f"{name}: {len(done)} disputed of {len(due)} due" + (f", {failed} failed" if failed else "")
+            + (f": {', '.join(done[:20])}" if done else "") + (f"; {rest}" if rest else "")]
 
 
 # ------------------------------------------------------------------ ticket details

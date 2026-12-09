@@ -89,8 +89,11 @@ def test_spf_claim_checked_and_empty_kept():
     assert p.spf_claim(7) == CLAIM
     p._call = lambda method, path, **kw: {"data": []}
     assert p.spf_claim(7) == {}
-    p._call = lambda method, path, **kw: {"data": [{k: v for k, v in CLAIM.items() if k != "eligibleForTagLoop"}]}
-    with pytest.raises(mp.PortalChanged, match="eligibleForTagLoop"):
+    # an SJIT claim leaves eligibleForTagLoop empty (9 Dec 2026): still a claim
+    p._call = lambda method, path, **kw: {"data": [{**CLAIM, "eligibleForTagLoop": None}]}
+    assert p.spf_claim(7)["status"] == "ACCEPT"
+    p._call = lambda method, path, **kw: {"data": [{k: v for k, v in CLAIM.items() if k != "status"}]}
+    with pytest.raises(mp.PortalChanged, match="status"):
         p.spf_claim(7)
 
 

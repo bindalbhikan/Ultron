@@ -1,5 +1,6 @@
 """SJIT / FBM in-transit SPF claims through Myntra's new SJIT tool (25 Nov 2026)."""
 from datetime import date, datetime, timedelta
+from unittest import mock
 
 from ultron.workings.myntra_spf import tickets
 from ultron.workings.myntra_spf.pipeline import _windows
@@ -35,7 +36,7 @@ def test_candidates_by_age_ticket_and_master(tmp_path):
         + f"C1,11,Return,Ret Created,{_day(70)},\n"        # due
         + f"C2,12,RTO,RTO Created,1970-01-01 05:30:00,{_day(90)}\n"   # an RTO: its RTO day counts
         + f"C3,13,Return,Ret Created,{_day(30)},\n"        # too young
-        + f"C4,14,Return,Ret Created,{_day(130)},\n"       # too old
+        + f"C4,14,Return,Ret Created,{_day(250)},\n"       # too old (the GRN window ends at 238 days)
         + f"C5,15,Return,Ret Created,{_day(70)},\n"        # SJIT claim on the item
         + f"C6,16,Return,Ret Created,{_day(70)},\n"        # settled on the master
         + f"C7,18,Return,Ret Delivered,{_day(70)},\n"      # back at the warehouse: not in transit on the master
@@ -73,7 +74,8 @@ class Portal:
         return 99
 
 
-ITEMS = {"C1": {"itemStatus": "SHIPPED"}, "C2": {"itemStatus": "STORED"},
+GRN_OK = {"inwardDate": f"{date.today() - timedelta(days=200)} 10:00:00"}     # inside Myntra's 180-240 days
+ITEMS = {"C1": {"itemStatus": "SHIPPED", **GRN_OK}, "C2": {"itemStatus": "STORED"},
          "C3": {"itemStatus": "SHIPPED", "ticketId": 5, "issueCategory": tickets.SJIT_NOT_SETTLED}}
 ROWS = [{"core_item_id": c} for c in ("C1", "C2", "C3")]
 
@@ -212,3 +214,85 @@ def test_sjit_master_like_the_ppmp_master(tmp_path):
     main2 = CalamineWorkbook.from_path(str(again)).get_sheet_by_name("MAIN").to_python()
     rows2 = {int(r[head.index("order_line_id")]): dict(zip(main2[1], r)) for r in main2[2:]}
     assert rows2[11]["FACT CORE ITEM ID"] == "C1" and rows2[13]["MYNTRA STOCK"] == "SHIPPED"
+
+
+# ---- Myntra's SJIT window: 180-240 days from the GRN (owner, 9 Dec 2026; 819 of 906 rejected "within 180 days")
+
+def _grn(days):
+    return {"inwardDate": f"{date.today() - timedelta(days=days)} 21:16:30"}
+
+
+def test_grn_window_decides_the_claim():
+    assert tickets.sjit_grn_reason(tickets.sjit_grn_age(_grn(112), date.today())) == tickets.SJIT_GRN_YOUNG
+    assert tickets.sjit_grn_reason(tickets.sjit_grn_age(_grn(181), date.today())) == tickets.SJIT_GRN_YOUNG
+    assert tickets.sjit_grn_reason(tickets.sjit_grn_age(_grn(182), date.today())) == ""
+    assert tickets.sjit_grn_reason(tickets.sjit_grn_age(_grn(238), date.today())) == ""
+    assert tickets.sjit_grn_reason(tickets.sjit_grn_age(_grn(239), date.today())) == tickets.SJIT_GRN_OLD
+    assert tickets.sjit_grn_reason(tickets.sjit_grn_age({}, date.today())) == tickets.SJIT_NO_GRN
+    assert tickets.sjit_grn_age({"grnDate": "2026-08-06 21:16:30"}, date(2026, 11, 26)) == 112
+
+
+def test_young_grn_is_not_raised():
+    portal = Portal({"C1": {"itemStatus": "SHIPPED", **_grn(120)}})
+    res = {}
+    lines = tickets.raise_sjit_claims(portal, "MAIN", [r for r in ROWS if r["core_item_id"] == "C1"], live=True, results=res)
+    assert portal.claims == [] and res["C1"]["result"] == tickets.SJIT_GRN_YOUNG and "none due" in lines[0]
+
+
+class TatPortal:
+    def __init__(self, claims, stock="SHIPPED"):
+        self.claims, self.stock, self.disputed = claims, stock, []
+
+    def spf_claim(self, tid):
+        return self.claims[tid]
+
+    def spf_sjit_item(self, core):
+        return {"itemStatus": self.stock}
+
+    def spf_dispute(self, claim, comment):
+        self.disputed.append((claim["ticketId"], comment))
+
+
+def _tat_claim(tid, grn_days, **kw):
+    return {"ticketId": tid, "status": "REJECT", "validationReason": "Not_Eligible_Type3_TAT_within_180_days",
+            "factCoreId": f"F{tid}", "fwTicketId": None, **_grn(grn_days), **kw}
+
+
+def test_tat_rejection_disputed_once_the_grn_is_old_enough():
+    claims = {1: _tat_claim(1, 190), 2: _tat_claim(2, 150), 3: _tat_claim(3, 190, fwTicketId=9),
+              4: {**_tat_claim(4, 190), "validationReason": "Not_Eligible_Cx_dint_return_the_item_forward_settled"}}
+    portal = TatPortal(claims)
+    with mock.patch.object(tickets.time, "sleep"):
+        lines = tickets.sjit_tat_disputes(portal, "MAIN", [{"ticketId": t, "status": "REJECT"} for t in claims],
+                                          live=True, today=date.today())
+    assert [t for t, _ in portal.disputed] == [1]
+    assert "190 days ago" in portal.disputed[0][1]
+    assert "1 disputed of 1 due" in lines[0] and "1 grn under 182 days" in lines[0]
+
+
+def test_tat_rejection_back_in_stock_or_disputes_off_is_left():
+    portal = TatPortal({1: _tat_claim(1, 190)}, stock="STORED")
+    lines = tickets.sjit_tat_disputes(portal, "MAIN", [{"ticketId": 1, "status": "REJECT"}], True, date.today())
+    assert portal.disputed == [] and "none due" in lines[0]
+    portal = TatPortal({1: _tat_claim(1, 190)})
+    lines = tickets.sjit_tat_disputes(portal, "MAIN", [{"ticketId": 1, "status": "REJECT"}], False, date.today())
+    assert portal.disputed == [] and "1 due for a dispute (MYNTRA_SPF_DISPUTE is off)" in lines[0]
+
+
+def test_previous_master_items_stay_candidates(tmp_path, monkeypatch):
+    from ultron.workings.myntra_spf import sjit_master
+    prev = tmp_path / "previous_sjit" / sjit_master.SJIT_MASTER
+    prev.parent.mkdir()
+    prev.write_bytes(b"x")
+    book = {"MAIN": (["FACT CORE ITEM ID", "order_line_id", "return_created_date"],
+                     [{"FACT CORE ITEM ID": 102748451790.0, "order_line_id": 11.0, "return_created_date": "2026-07-01"},
+                      {"FACT CORE ITEM ID": None, "order_line_id": 12.0, "return_created_date": "2026-07-01"}]),
+            sjit_master.TRANSIT_SHEET: (["ACCOUNT", "FACT CORE ITEM ID", "order_line_id", "return_created_date"],
+                                        [{"ACCOUNT": "DBCC", "FACT CORE ITEM ID": "C9", "order_line_id": "13",
+                                          "return_created_date": "2026-06-01"}])}
+    monkeypatch.setattr(sjit_master, "read_book", lambda p: book)
+    monkeypatch.setattr("ultron.workings.core.drive.agent_folder", lambda *a: None)
+    got = sjit_master.previous_items(tmp_path)
+    assert [(r["core_item_id"], r["order_line_id"], r["created"]) for r in got["MAIN"]] == [
+        ("102748451790", "11", date(2026, 7, 1))]
+    assert got["DBCC"][0]["core_item_id"] == "C9"

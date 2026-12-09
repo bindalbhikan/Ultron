@@ -100,8 +100,9 @@ class MyntraSpfClaim(_Row):
     accounts (REJECT, ACCEPT, PAYMENT_COMPLETED, AWAITING_AGENT_RESPONSE) fitted on 16 Nov 2026."""
     status: str
     orderId: int
-    eligibleForTagLoop: bool
+    eligibleForTagLoop: bool | None = None       # PPMP only: an SJIT claim leaves it empty (9 Dec 2026)
     description: str | None = None
+    grnDate: str | None = None                   # SJIT: the item's GRN at Myntra, "YYYY-MM-DD HH:MM:SS"
     validationReason: str | None = None
     history: str | None = None
     fwTicketId: int | None = None

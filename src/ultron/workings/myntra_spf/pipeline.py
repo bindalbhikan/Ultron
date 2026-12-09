@@ -66,8 +66,10 @@ def _windows(today: date) -> dict[int, list[tuple[date, date]]]:
             stop = start - timedelta(days=1)
         return list(reversed(out))
     returns = split(num("MYNTRA_SPF_RETURN_DAYS", 30))
+    # the report gives the items their core id; an item once seen stays on the SJIT master and is claimed from
+    # there up to its own window (tickets.sjit_window / sjit_grn_window), so the report stays at 63-120 days
     lo = num("MYNTRA_SPF_SJIT_AFTER_DAYS", num("MYNTRA_SPF_DELAY_AFTER_DAYS", 63))
-    hi = num("MYNTRA_SPF_SJIT_MAX_DAYS", num("MYNTRA_SPF_DELAY_MAX_DAYS", 120))
+    hi = num("MYNTRA_SPF_SJIT_REPORT_MAX_DAYS", num("MYNTRA_SPF_DELAY_MAX_DAYS", 120))
     return {mp.RETURNS_REPORT_ID: returns, DELIVERY_REPORT_ID: returns,
             mp.REPORT_ID: split(num("MYNTRA_SPF_ORDER_DAYS", 60)),
             mp.SJIT_RETURNS_REPORT_ID: split(hi - lo + 1, today - timedelta(days=lo))}
@@ -538,12 +540,27 @@ def raise_due_claims(work: Path, today: date, ticketed: dict[str, set[str]], oms
             log.exception("%s SPF claims failed", account)
             lines.append(f"{account} SPF claims failed: {str(exc)[:80]}")
     sjit_live = env("MYNTRA_SPF_SJIT_TICKETS") == "1"
+    from . import sjit_master
+    try:
+        seen = sjit_master.previous_items(work)
+    except Exception as exc:  # noqa: BLE001 - today's report items still go
+        log.exception("previous SJIT master not read")
+        lines.append(f"SJIT: items of the previous SJIT master not read, today's report only: {str(exc)[:80]}")
+        seen = {}
     for account, sjit_tickets in (sjit or {}).items():
         try:
             claimed = tickets.sjit_ticketed(sjit_tickets)
             master = blocked.get(account, set()) | ticketed.get(account, set())
             items = tickets.sjit_returns(work / "sjit" / account)
+            known = {r["core_item_id"] for r in items}
+            items += [r for r in seen.get(account, []) if r["core_item_id"] not in known]
             moving = transit.get(account, set())
+            try:
+                lines += tickets.sjit_tat_disputes(myntra_portal(account), account, sjit_tickets,
+                                                   env("MYNTRA_SPF_DISPUTE") == "1", today)
+            except Exception as exc:  # noqa: BLE001 - the new claims still go
+                log.exception("%s SJIT disputes failed", account)
+                lines.append(f"{account} SJIT disputes failed: {str(exc)[:80]}")
             out = {"reasons": {r["core_item_id"]: tickets.sjit_reason(r, today, claimed, master, moving)
                                for r in items},
                    "results": {}}
