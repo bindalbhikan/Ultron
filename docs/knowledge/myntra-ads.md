@@ -70,5 +70,8 @@ not in this capture).
 3. **Campaign health**: campaigns DAILY_BUDGET_MET early in the day (losing reach), expired / aborted,
    low budget left; plus Myntra's action cards ("styles not serving").
 4. **Placement and keyword report**: which placement / search term earns, negative-keyword candidates.
+   Placements are built (PLACEMENTS sheet). Keywords wait: on 10 Dec 2026 every ad group was
+   `ad_group_targeting_type` "Auto Targeting" (ADGROUP_VIEW row), so there is no keyword data yet.
+   `getAdditionalReport` with only `ad_account_id` answers "Invalid GetDownloadHistoryRequest" (body unknown).
 5. **Wallet and invoices** (M2 side): RO / PLA credit balance, ledger, monthly ad invoices for TACoS
    (ad spend / total sale) in the MIS.
