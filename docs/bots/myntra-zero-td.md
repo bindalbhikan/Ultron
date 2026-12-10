@@ -15,6 +15,17 @@ button on the Myntra menu, or run the workflow. About 1 minute for ~3,500 styles
 * **Each style checked once** (owner, 25 Nov 2026): the accounts' styles are merged and a style id on two or three tabs
   is checked once, under the first account (MAIN, DBCC, FMCC, EXIM) that has it; ACCOUNTS names every account that has
   it. 25 Nov 2026: 4,665 rows, 3,480 styles (1,185 duplicates no longer checked again).
+* **ASP + PRICE CHECK SHEET** (owner, 10 Dec 2026): `MYNTRA ZERO TD SHEETS/PRICE CHECK SHEET.xlsx` (tab Input: Style ID,
+  URL, HSN, GST, TP With GST) is read every run; its styles are looked up together with the zero TD styles, a style on
+  both sheets once (10 Dec 2026: 5,182 styles, 3,426 already on the zero TD sheet, 1,756 more). A style only on the
+  price sheet gets ACCOUNTS / BRAND / SKU from the MasterSheet and no zero TD tab. **ASP** = the average selling price
+  of the sizes in stock (no size in stock or no answer: no ASP, never 0); every account tab has an ASP column and every
+  workbook an `ASP 999-1100` tab. **Once a day** (the first run from `MYNTRA_ASP_HOUR`, 10 AM, whose day folder has no
+  ASP file yet; `--asp` sends it now) `ASP 10-12-26.xlsx` (ASP 999-1100, highest first, + ALL STYLES ASP: STYLE ID,
+  IN = ZERO TD SHEET / PRICE CHECK / BOTH, ACCOUNTS, BRAND, SKU, STATUS, MRP, ASP, SELLING PRICE, TP WITH GST, TOTAL
+  STOCK, LINK) goes into the day's Drive folder and on Telegram with the count and the top 10. Band:
+  `MYNTRA_ASP_LOW` / `MYNTRA_ASP_HIGH` (999 / 1100, both included). No price sheet on Drive: named, the zero TD
+  styles' ASP still goes out.
 * Each style is looked up on the buyer side, the product API behind `https://www.myntra.com/<style id>`
   (`/gateway/v2/product/<style id>`, a Scrapy spider: `myntra_zero_td/spider.py`). No login: the
   home page first gives the session cookie the API needs (without it: 401).
