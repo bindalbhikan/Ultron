@@ -1,6 +1,6 @@
 # Project context — BINDAL EXPORTS report bots
 
-<!-- AUTO:synced -->Last synced with the code: 2026-12-09.<!-- /AUTO:synced -->
+<!-- AUTO:synced -->Last synced with the code: 2026-12-10.<!-- /AUTO:synced -->
 Owner: Bhikan (GitHub `bindalbhikan`, commit author
 `bhikan.serein@gmail.com`). Every bot reports to Telegram **@bindal_exports_bot**.
 
@@ -42,6 +42,7 @@ Generated from `run.py`, the workflows, the work schedule (`TASKS`) and `docs/bo
 | myntra-grouping | `python run.py myntra-grouping` | Myntra colour grouping | `myntra-grouping.yml` Myntra colour grouping | 12:00 PM every 3 days; 8:00 PM daily | `docs/bots/myntra-grouping.md` |
 | myntra-history | `python run.py myntra-history` | Myntra order + return history | `myntra-history.yml` Myntra order + return history | by hand only: Menu > Myntra > Order + return history | `docs/bots/myntra-history.md` |
 | myntra-otp | `python run.py myntra-otp` | Myntra courier OTP | `myntra-otp.yml` Myntra courier OTP | 11:00 AM daily; 11:40 AM daily | `docs/bots/myntra-otp.md` |
+| myntra-payment | `python run.py myntra-payment` | Myntra monthly payment (`myntra-payment`) | `myntra-payment.yml` Myntra monthly payment | 9:00 AM monthly (3rd) | `docs/bots/myntra-payment.md` |
 | myntra-reports | `python run.py myntra-reports` | Myntra daily reports | `myntra-reports.yml` Myntra daily reports | 9:30 AM daily | `docs/bots/myntra-reports.md` |
 | myntra-spf | `python run.py myntra-spf` | Myntra SPF master | `myntra-spf.yml` Myntra SPF master | 10:00 AM daily | `docs/bots/myntra-spf.md` |
 | myntra-tat | `python run.py myntra-tat` | Myntra courier scorecard | `myntra-tat.yml` Myntra courier scorecard | 6:30 PM daily | `docs/bots/myntra-tat.md` |

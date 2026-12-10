@@ -434,6 +434,14 @@
     "chat": true,
     "fields": {}
   },
+  "myntrapay": {
+    "workflow": "myntra-payment.yml",
+    "inputs": [],
+    "about": "Myntra monthly payment now: what Myntra paid each seller account last month (total, prepaid, postpaid, payouts). no inputs",
+    "auto": true,
+    "chat": true,
+    "fields": {}
+  },
   "fkprice": {
     "workflow": "flipkart-price.yml",
     "inputs": [

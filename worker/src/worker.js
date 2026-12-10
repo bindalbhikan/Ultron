@@ -56,6 +56,8 @@ const COMMANDS = {
                   examples: ["/myntrazerotd"], inputs: none("/myntrazerotd") },
   myntraads: { workflow: "myntra-ads.yml", icon: "📣", name: "Myntra Ads report", portal: "myntra", chat: true, minutes: 3,
                 examples: ["/myntraads"], inputs: none("/myntraads") },
+  myntrapay: { workflow: "myntra-payment.yml", icon: "💰", name: "Myntra monthly payment", portal: "myntra", minutes: 2,
+               examples: ["/myntrapay"], inputs: none("/myntrapay") },
   myntratat: { workflow: "myntra-tat.yml", icon: "🚚", name: "Myntra courier scorecard", portal: "myntra", minutes: 3,
                examples: ["/myntratat"], inputs: none("/myntratat") },
   // Flipkart
@@ -248,6 +250,7 @@ const SCHEDULE = [
     label: "AJIO SPF master + disputes due", inputs: { disputes: "1" } },
   // AJIO ads / TOT gap: the 3rd, and the 5th only if the 3rd did not save the report
   { ist: "9:00 AM on the 3rd", cron: "30 3 * * *", day: 3, cmd: "ajioads" },
+  { ist: "9:00 AM on the 3rd", cron: "30 3 * * *", day: 3, cmd: "myntrapay" },
   { ist: "9:00 AM on the 5th", cron: "30 3 * * *", day: 5, cmd: "ajioads", label: "AJIO Ads / TOT gap (if missed)",
     inputs: { if_missing: "1" } },
   // 11 AM: Myntra courier OTPs; 11:40 AM: the OTPs again for
@@ -345,6 +348,7 @@ const SCREENS = {
       [["📈 Orders yesterday", "a:myn_orders"], ["🏷 Zero TD", "r:myntrazerotd"]],
       [["🎨 Colour grouping", "m:grouping"], ["🗄 Order + return history", "c:myntrahistory"]],
       [["🧮 Calculator (TP ↔ SP)", "r:mycalc"], ["📣 Ads report", "r:myntraads"]],
+      [["💰 Monthly payment", "r:myntrapay"]],
       back(),
     ],
   },
@@ -849,7 +853,7 @@ async function statusText(env) {
 
 // The bots' latest numbers for the dashboard, stored in KV under their key.
 const DASH_KEYS = new Set(["sale", "sale_today", "vms", "vms_erp", "ajio_tat", "ajio_spf",
-                           "returns", "returns_year", "myntra_spf", "ajio_ads", "myntra_ads", "run_sale", "run_vms", "run_ajio_tat", "run_ajio_spf", "run_returns", "run_myntra_spf", "run_ajio_ads", "run_myntra_ads"]);
+                           "returns", "returns_year", "myntra_spf", "ajio_ads", "myntra_ads", "run_sale", "run_vms", "run_ajio_tat", "run_ajio_spf", "run_returns", "run_myntra_spf", "run_ajio_ads", "run_myntra_ads", "myntra_payment", "run_myntra_payment"]);
 
 async function pushDashboard(request, env, key) {
   const token = env.DASHBOARD_TOKEN || "";

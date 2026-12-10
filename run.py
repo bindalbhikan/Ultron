@@ -39,6 +39,7 @@
   ready-stock-orders 10 AM: OMSGuru orders of the ready stock SKUs, with status  python run.py ready-stock-orders --help
   myntra-calc 2 AM daily, Myntra TP / SP calculator per account  python run.py myntra-calc --help
   myntra-ads 11 AM daily, Myntra Ads spend / revenue / ROI per style  python run.py myntra-ads --help
+  myntra-payment 9 AM on the 3rd, last month's Myntra payment per account  python run.py myntra-payment --help
 """
 import importlib
 import sys
@@ -56,6 +57,7 @@ BOTS = {"sale": "ultron.workings.sale.pipeline", "vms": "ultron.workings.vms.pip
         "myntra-reports": "ultron.workings.myntra_reports.pipeline",
         "myntra-zero-td": "ultron.workings.myntra_zero_td.pipeline",
         "myntra-ads": "ultron.workings.myntra_ads.pipeline",
+        "myntra-payment": "ultron.workings.myntra_payment.pipeline",
         "portal-reports": "ultron.workings.portal_monthly.pipeline",
         "portal-sale": "ultron.workings.portal_sale.pipeline",
         "business-report": "ultron.workings.business_report.pipeline",
