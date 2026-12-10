@@ -277,9 +277,22 @@ def data_stamp(text: str) -> datetime | None:
     return newest
 
 
-def data_through(stamp: datetime | None) -> date | None:
-    """The last day a report with that data time holds in full: the day before the stamp's day."""
-    return stamp.date() - timedelta(days=1) if stamp else None
+COPY_CUT = 6   # hour: Myntra's data copy of a day runs to about 03:30 AM IST of it; a time after this is past any cut
+
+
+def data_through(stamp: datetime | None, today: date | None = None) -> date | None:
+    """The last day a report with that data time holds in full.
+
+    A stamp before COPY_CUT may be the cut itself (copy of that day): only the day before is whole. A stamp later
+    in a past day can only come from a copy cut the next morning, so that day is whole too: a quiet account (FMCC,
+    EXIM) whose last event of yesterday was in the evening is complete, not "short" (10 Dec 2026: FMCC's newest
+    event 9 Dec 21:11 was read as data only up to 8 Dec, and its daily reports failed). Today is never whole."""
+    if not stamp:
+        return None
+    today = today or date.today()
+    if stamp.hour >= COPY_CUT and stamp.date() < today:
+        return stamp.date()
+    return min(stamp.date(), today) - timedelta(days=1)
 
 
 def plan(jobs: list[dict], days: list[date]) -> tuple[list[dict], list[dict], list[date]]:

@@ -46,6 +46,10 @@ had only 23 of the day's 239 MAIN orders.) By hand: run the workflow (`date` = a
   kept) must reach yesterday, else orders, returns and deliveries are asked for anew in the second round;
   the workings that reuse a job ask for a new one when it holds their days only in part (`MyntraPortal.reports`,
   portal sale) or the listings job has no rows (grouping).
+  The day a data time holds in full (`data_through`): a time after 06:00 on a past day holds that day (Myntra's copy
+  is cut about 03:30 the next morning); a time before 06:00 holds only the day before; today never. Before 10 Dec
+  2026 every time counted only the day before, so a quiet account (FMCC, EXIM) whose last event of yesterday was
+  in the evening was taken as short and its reports failed (4, 5, 7, 10 Dec).
 * A report refused ("Internal server error while scheduling") or killed (INTERRUPTED, "cluster is out of
   memory") is asked for again in a second round (`MYNTRA_REPORT_ROUNDS`, 2); the workflow has 100 minutes.
   Queued jobs are refreshed before applying the shared wait deadline, so a report completed while another

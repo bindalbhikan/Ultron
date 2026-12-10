@@ -58,6 +58,15 @@ class FreshnessTests(unittest.TestCase):
         self.assertEqual(mp.data_through(mp.data_stamp(STALE.decode())), NOV4)
         self.assertEqual(mp.data_through(mp.data_stamp(FRESH.decode())), NOV5)
 
+    def test_quiet_account_evening_event_holds_that_day(self):
+        # FMCC 10 Dec 2026: newest event 9 Dec 21:11 -> 9 Dec is whole (the copy was cut on 10 Dec morning)
+        dec9, dec10 = date(2026, 12, 9), date(2026, 12, 10)
+        self.assertEqual(mp.data_through(datetime(2026, 12, 9, 21, 11), today=dec10), dec9)
+        # a stamp near the 03:30 cut may be the cut itself: only the day before is whole
+        self.assertEqual(mp.data_through(datetime(2026, 12, 9, 3, 30), today=dec10), date(2026, 12, 8))
+        # today is never whole, whatever the time
+        self.assertEqual(mp.data_through(datetime(2026, 12, 10, 12, 0), today=dec10), dec9)
+
     def test_parse_leaves_out_a_day_held_in_part(self):
         gross, _, covered = sjit.parse([("stale.csv", STALE)])
         self.assertIn(NOV4, covered)
