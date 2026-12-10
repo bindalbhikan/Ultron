@@ -18,6 +18,7 @@ def retry_failed(client, dry_run=False):
     for warehouse in warehouses:
         client.set_warehouse(warehouse)
         seen = set()
+        walked_at = -1
         page = 1
         while True:
             url = PAGE if page == 1 else f"{PAGE}/page:{page}"
@@ -29,6 +30,13 @@ def retry_failed(client, dry_run=False):
                     if re.search(r"showing 0 records out of 0 total", fresh.text(), re.I):
                         break
                     if any(i["value"] not in seen for i in fresh.select("input.channel_listings_cb_select")):
+                        page = 1
+                        continue
+                    if not fresh.select_one('a[href$="/failed/page:2"]'):
+                        break  # one page left, every row on it already retried in this run
+                    if processed > walked_at:
+                        # Retried rows that failed again fill page 1: walk the pages again, skipping them.
+                        walked_at = processed
                         page = 1
                         continue
                     raise OmsGuruError("Failed queue pagination unavailable before completion")

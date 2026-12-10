@@ -16,6 +16,8 @@
   OMSGuru's site-wide notices (`div.alert` on every page) are skipped: a message already on the
   channel page before the push is not its result (a Flipkart API notice failed every channel, 9-10 Dec 2026).
   The failed listing retry looks for "marked to retry inventory push successfully" in every message.
+  When OMSGuru drops a later page (404) and page 1 holds only rows this run already retried (they failed
+  again), the retry is done if there is one page left, else walks the pages again once per progress made.
 * GitHub turns off scheduled workflows of a repo with no commits for 60 days; it says so by email.
 
 Use `python run.py inv-push --retry-failed` or the inv-retry workflow to retry the Failed queue in each warehouse. The worker starts it at 10 AM and 3 PM IST daily. A dry run counts listings. Telegram: 📋 Menu > 📦 All channels > ❌ Failed listings (🧪 Count failed = dry run,
