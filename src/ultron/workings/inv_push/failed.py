@@ -51,8 +51,10 @@ def retry_failed(client, dry_run=False):
                 data[FIELD] = ids
                 response = client.s.post(ACTION, data=data, timeout=client.timeout,
                                          headers={"Referer": url, "Origin": BASE_URL})
-                notice = text_of(parse(response.text).select_one("#flashMessage, .alert"))
-                if response.status_code != 200 or "marked to retry inventory push successfully" not in notice.lower():
+                # Every message on the page: OMSGuru's site-wide notices are div.alert too.
+                notices = [text_of(el).lower() for el in parse(response.text).select("#flashMessage, .alert")]
+                if response.status_code != 200 or not any("marked to retry inventory push successfully" in n
+                                                           for n in notices):
                     raise OmsGuruError(f"Retry unconfirmed after {processed} accepted listings")
             processed += len(ids)
             seen.update(ids)
