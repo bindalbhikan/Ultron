@@ -12,6 +12,9 @@
 * `INV_PUSH_SKIP` (repo variable): channel ids never pushed, comma separated.
 * Telegram after every run: one message, each channel ✅ pushed or ❌ failed (a failed channel
   does not stop the others). Not sent on a dry run.
+* The result is the message OMSGuru shows after the push ("Inventory will be pushed out shortly").
+  OMSGuru's site-wide notices (`div.alert` on every page) are skipped: a message already on the
+  channel page before the push is not its result (a Flipkart API notice failed every channel, 9-10 Dec 2026).
 * GitHub turns off scheduled workflows of a repo with no commits for 60 days; it says so by email.
 
 Use `python run.py inv-push --retry-failed` or the inv-retry workflow to retry the Failed queue in each warehouse. The worker starts it at 10 AM and 3 PM IST daily. A dry run counts listings. Telegram: 📋 Menu > 📦 All channels > ❌ Failed listings (🧪 Count failed = dry run,

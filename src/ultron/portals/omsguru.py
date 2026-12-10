@@ -326,8 +326,12 @@ class OmsGuruClient:
                         headers={"Referer": page, "Origin": BASE_URL})
         if r.status_code != 200 or "/login" in str(r.url):
             raise OmsGuruError(f"Push Inventory for channel {channel_id}: HTTP {r.status_code} ({str(r.url)[:80]})")
+        # OMSGuru shows site-wide notices (div.alert on every page, e.g. a Flipkart API notice since 9 Dec 2026):
+        # a message already on the page before the push is a banner, not the push result.
+        flash = "#flashMessage, .alert, .message, .error-message"
+        banners = {text_of(el) for el in soup.select(flash)}
         res = parse(r.text)
-        msg = text_of(res.select_one("#flashMessage, .alert, .message, .error-message"))
+        msg = next((t for t in (text_of(el) for el in res.select(flash)) if t and t not in banners), "")
         if re.search(r"error|fail|not allowed|invalid", msg, re.I):
             raise OmsGuruError(f"Push Inventory for channel {channel_id}: {msg[:200]}")
         return msg
