@@ -317,15 +317,23 @@ def workbook(path: Path, data: list[dict], styles: list[list], checks: list[str]
     note = [["Ad revenue = Myntra's attributed revenue (direct + indirect), not the net sale."],
             [f"Campaigns, placements and styles: {yday - timedelta(days=DAYS - 1):%d %b} - {yday:%d %b %Y}."],
             *[[c] for c in checks]]
-    return write_sheets(path, [
+    sheets = [
         ("ACTION", STYLE_HEAD, action_rows(styles)),
         ("SUMMARY", ["ACCOUNT", "PERIOD", *METRICS, "NOTE"], summary),
         ("DAILY", ["ACCOUNT", "DATE", *METRICS, "7-DAY ROI"], daily),
         ("STYLES", STYLE_HEAD, styles),
         ("CAMPAIGNS", ["ACCOUNT", "CAMPAIGN", "STATUS", *METRICS], camps),
         ("PLACEMENTS", ["ACCOUNT", "PLACEMENT", *METRICS], places),
-        ("CHECKS", ["NOTE"], note),
-    ], header_format=ACCENT2_HEADER, freeze=True, autofilter=True, auto_width=True, date_format="dd-mm-yyyy")
+    ]
+    # owner, 11 Dec 2026: no PRODUCT (name) column, and no ACCOUNT column while one ad account spends (its name is
+    # in CHECKS); with two or more ACCOUNT stays, so their rows never mix
+    drop = {"PRODUCT"} | ({"ACCOUNT"} if len(data) == 1 else set())
+    if len(data) == 1:
+        note.insert(0, [f"Ad account: {data[0]['name']}"])
+    sheets = [(name, [h for h in head if h not in drop],
+               [[v for h, v in zip(head, row) if h not in drop] for row in rows]) for name, head, rows in sheets]
+    return write_sheets(path, [*sheets, ("CHECKS", ["NOTE"], note)], header_format=ACCENT2_HEADER, freeze=True,
+                        autofilter=True, auto_width=True, date_format="dd-mm-yyyy")
 
 
 def _float(name: str, default: float) -> float:

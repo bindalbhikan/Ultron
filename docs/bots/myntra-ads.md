@@ -17,6 +17,8 @@ and the dashboard's Ads tab (`myntra_ads`). Read only: nothing is changed on Myn
   `sellable inventory count` is not used: it is 0 for styles in stock on www.myntra.com (11 Dec 2026). A style in no
   report, or an account without today's report (named in CHECKS), has no STOCK: never taken as 0. `PAUSE: no stock`
   = live in an ad group with STOCK 0. 11 Dec 2026: stock known for 180 of 449 ad styles, none at 0.
+* **Columns** (owner, 11 Dec 2026): no PRODUCT (style name) column; no ACCOUNT column while one ad account spends
+  (its name is the first CHECKS line); with two or more ad accounts spending, ACCOUNT is kept so their rows never mix.
 * Sheets:
   * `SUMMARY`: per account yesterday, last 7 days, month to date (SPEND, REVENUE, ROI, UNITS, IMPRESSIONS, CLICKS,
     CTR %, CPC, CVR %), and the wallet (paid release-order balance, free PLA credit).
