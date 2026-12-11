@@ -40,6 +40,7 @@
   myntra-calc 2 AM daily, Myntra TP / SP calculator per account  python run.py myntra-calc --help
   myntra-ads 11 AM daily, Myntra Ads spend / revenue / ROI per style  python run.py myntra-ads --help
   myntra-payment 9 AM on the 3rd, last month's Myntra payment per account  python run.py myntra-payment --help
+  myntra-expense 9 AM on the 7th, last month's Myntra invoices merged to PDF + the year's expense workbook  python run.py myntra-expense --help
 """
 import importlib
 import sys
@@ -58,6 +59,7 @@ BOTS = {"sale": "ultron.workings.sale.pipeline", "vms": "ultron.workings.vms.pip
         "myntra-zero-td": "ultron.workings.myntra_zero_td.pipeline",
         "myntra-ads": "ultron.workings.myntra_ads.pipeline",
         "myntra-payment": "ultron.workings.myntra_payment.pipeline",
+        "myntra-expense": "ultron.workings.myntra_expense.pipeline",
         "portal-reports": "ultron.workings.portal_monthly.pipeline",
         "portal-sale": "ultron.workings.portal_sale.pipeline",
         "business-report": "ultron.workings.business_report.pipeline",

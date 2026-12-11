@@ -97,6 +97,7 @@ TASKS = [
     Task("AJIO Ads / TOT gap", "ajio-ads.yml", _at(9), "MONTHLY (3rd)", day=3),
     Task("Myntra monthly payment", "myntra-payment.yml", _at(9), "MONTHLY (3rd)", day=3),
     Task("AJIO Ads / TOT gap (if missed)", "ajio-ads.yml", _at(9), "MONTHLY (5th)", day=5),
+    Task("Myntra monthly expense", "myntra-expense.yml", _at(9), "MONTHLY (7th)", day=7),
     Task("Myntra daily reports", "myntra-reports.yml", _at(9, 30), "DAILY"),
     Task("Morning report", "morning.yml", _at(9, 30), "DAILY"),
     Task("Myntra SPF master", "myntra-spf.yml", _at(10), "DAILY"),
@@ -149,7 +150,7 @@ TASKS = [
 PORTAL_OF_WORKFLOW = {
     "ajio-spf.yml": "AJIO", "ajio-ads.yml": "AJIO", "ajio-tat.yml": "AJIO", "flipkart-tat.yml": "FLIPKART",
     "myntra-spf.yml": "MYNTRA", "myntra-otp.yml": "MYNTRA", "myntra-reports.yml": "MYNTRA",
-    "myntra-zero-td.yml": "MYNTRA", "myntra-ads.yml": "MYNTRA", "myntra-payment.yml": "MYNTRA", "myntra-tat.yml": "MYNTRA", "myntra-grouping.yml": "MYNTRA", "vms.yml": "MYNTRA", "inv-retry.yml": "OMSGURU", "stock-update.yml": "OMSGURU", "ready-stock-orders.yml": "OMSGURU", "inv-push.yml": "OMSGURU"}
+    "myntra-zero-td.yml": "MYNTRA", "myntra-ads.yml": "MYNTRA", "myntra-payment.yml": "MYNTRA", "myntra-expense.yml": "MYNTRA", "myntra-tat.yml": "MYNTRA", "myntra-grouping.yml": "MYNTRA", "vms.yml": "MYNTRA", "inv-retry.yml": "OMSGURU", "stock-update.yml": "OMSGURU", "ready-stock-orders.yml": "OMSGURU", "inv-push.yml": "OMSGURU"}
 PORTAL_OF_TASK: dict[str, str] = {}   # portal-reports.yml / returns.yml: ALL CHANNELS
 
 

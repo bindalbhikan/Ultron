@@ -434,6 +434,22 @@
     "chat": true,
     "fields": {}
   },
+  "myntraexp": {
+    "workflow": "myntra-expense.yml",
+    "inputs": [
+      "months"
+    ],
+    "about": "Myntra monthly expense now: every invoice, credit and debit note Myntra issued each account, merged to one PDF per account and month in AGENT WORK/MYNTRA/MYNTRA EXPENSE, and the year's summary workbook. inputs: months (YYYY-MM, a range YYYY-MM:YYYY-MM or a list; default last month)",
+    "auto": true,
+    "chat": true,
+    "fields": {
+      "months": {
+        "description": "YYYY-MM, a range YYYY-MM:YYYY-MM or a list (empty = last month)",
+        "default": "",
+        "type": "string"
+      }
+    }
+  },
   "myntrapay": {
     "workflow": "myntra-payment.yml",
     "inputs": [],

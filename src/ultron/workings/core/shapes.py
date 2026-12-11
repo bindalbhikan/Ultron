@@ -46,6 +46,19 @@ class MyntraPayout(_Row):
     adviceId: str | int | None = None
 
 
+class MyntraInvoice(_Row):
+    """/api/partners/report/invoicing/getInvoice/ results (Reports > Invoicer): Myntra's invoices, credit and debit
+    notes to the seller; MAIN's 44 documents of Nov 2026 fitted on 11 Dec 2026."""
+    invoiceNumber: str
+    documentType: str
+    totalAmount: float
+    invoiceDate: str
+    serviceType: str | None = None
+    invoiceSubType: str | None = None
+    originalInvoiceNumber: str | None = None
+    isInvoicePdfAvailable: bool | None = None
+
+
 class MyntraSpfTicket(_Row):
     """SPF /v2/getTickets; all 18,458 tickets of MAIN, DBCC and FMCC (whole history) fitted on 16 Nov 2026."""
     ticketId: int

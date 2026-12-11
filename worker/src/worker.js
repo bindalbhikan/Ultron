@@ -21,6 +21,13 @@ const REPO = "Ultron";
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const none = (usage) => (args) => (args.length === 0 ? {} : `Use ${usage}`);
+// a month, a range of months or a list: 2026-11 | 2026-04:2026-11 | 2026-09,2026-11
+const MONTHS = /^\d{4}-\d{2}(:\d{4}-\d{2})?(,\d{4}-\d{2}(:\d{4}-\d{2})?)*$/;
+const months = (usage) => (args) => {
+  if (args.length === 0) return {};
+  if (args.length === 1 && MONTHS.test(args[0])) return { months: args[0] };
+  return `Use ${usage}`;
+};
 const oneDate = (key, usage) => (args) => {
   if (args.length === 0) return {};
   if (args.length === 1 && DATE.test(args[0])) return { [key]: args[0] };
@@ -58,6 +65,8 @@ const COMMANDS = {
                 examples: ["/myntraads"], inputs: none("/myntraads") },
   myntrapay: { workflow: "myntra-payment.yml", icon: "💰", name: "Myntra monthly payment", portal: "myntra", minutes: 2,
                examples: ["/myntrapay"], inputs: none("/myntrapay") },
+  myntraexp: { workflow: "myntra-expense.yml", icon: "🧾", name: "Myntra monthly expense", portal: "myntra", minutes: 4,
+               examples: ["/myntraexp", "/myntraexp 2026-11", "/myntraexp 2026-04:2026-11"], inputs: months("/myntraexp or /myntraexp YYYY-MM[:YYYY-MM]") },
   myntratat: { workflow: "myntra-tat.yml", icon: "🚚", name: "Myntra courier scorecard", portal: "myntra", minutes: 3,
                examples: ["/myntratat"], inputs: none("/myntratat") },
   // Flipkart
@@ -251,6 +260,8 @@ const SCHEDULE = [
   // AJIO ads / TOT gap: the 3rd, and the 5th only if the 3rd did not save the report
   { ist: "9:00 AM on the 3rd", cron: "30 3 * * *", day: 3, cmd: "ajioads" },
   { ist: "9:00 AM on the 3rd", cron: "30 3 * * *", day: 3, cmd: "myntrapay" },
+  // Myntra expense: last month's invoices merged to PDF + the year's workbook (owner, 11 Dec 2026)
+  { ist: "9:00 AM on the 7th", cron: "30 3 * * *", day: 7, cmd: "myntraexp" },
   { ist: "9:00 AM on the 5th", cron: "30 3 * * *", day: 5, cmd: "ajioads", label: "AJIO Ads / TOT gap (if missed)",
     inputs: { if_missing: "1" } },
   // 11 AM: Myntra courier OTPs; 11:40 AM: the OTPs again for
@@ -348,7 +359,7 @@ const SCREENS = {
       [["📈 Orders yesterday", "a:myn_orders"], ["🏷 Zero TD", "r:myntrazerotd"]],
       [["🎨 Colour grouping", "m:grouping"], ["🗄 Order + return history", "c:myntrahistory"]],
       [["🧮 Calculator (TP ↔ SP)", "r:mycalc"], ["📣 Ads report", "r:myntraads"]],
-      [["💰 Monthly payment", "r:myntrapay"]],
+      [["💰 Monthly payment", "r:myntrapay"], ["🧾 Monthly expense", "r:myntraexp"]],
       back(),
     ],
   },
@@ -853,7 +864,7 @@ async function statusText(env) {
 
 // The bots' latest numbers for the dashboard, stored in KV under their key.
 const DASH_KEYS = new Set(["sale", "sale_today", "vms", "vms_erp", "ajio_tat", "ajio_spf",
-                           "returns", "returns_year", "myntra_spf", "ajio_ads", "myntra_ads", "run_sale", "run_vms", "run_ajio_tat", "run_ajio_spf", "run_returns", "run_myntra_spf", "run_ajio_ads", "run_myntra_ads", "myntra_payment", "run_myntra_payment"]);
+                           "returns", "returns_year", "myntra_spf", "ajio_ads", "myntra_ads", "run_sale", "run_vms", "run_ajio_tat", "run_ajio_spf", "run_returns", "run_myntra_spf", "run_ajio_ads", "run_myntra_ads", "myntra_payment", "run_myntra_payment", "myntra_expense", "run_myntra_expense"]);
 
 async function pushDashboard(request, env, key) {
   const token = env.DASHBOARD_TOKEN || "";

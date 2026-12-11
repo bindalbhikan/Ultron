@@ -436,6 +436,36 @@ class MyntraPortal:
             if not got or len(out) >= (d.get("totalElements") or 0) or page >= (d.get("totalPages") or page + 1):
                 return out
 
+    def invoices(self, start: date, end: date, size: int = 100) -> list[dict]:
+        """Every invoice, credit note and debit note Myntra issued to this account start..end (Reports > Invoicer,
+        captured 11 Dec 2026). No sub type filter: the portal's screen sends one and so leaves out the return pickup
+        (rvpSellerInvoice) invoices. Each: invoiceNumber, documentType, serviceType, invoiceSubType, totalAmount
+        (with GST), invoiceDate, originalInvoiceNumber, isInvoicePdfAvailable."""
+        from ..core.shapes import MyntraInvoice, check_rows
+        out: list[dict] = []
+        page = 1
+        while True:
+            d = self._call("POST", "/report/invoicing/getInvoice/", json={
+                "invoiceNumber": [], "invoiceFromDate": f"{start}", "invoiceToDate": f"{end}", "documentType": [],
+                "serviceType": [], "invoiceSubType": [], "pageNo": page, "pageSize": size})
+            got = check_rows(d.get("results") or [], MyntraInvoice, "Myntra invoice", key="invoiceNumber")
+            out += got
+            if not got or len(out) >= int(d.get("totalCount") or 0):
+                return out
+            page += 1
+
+    def invoice_pdf(self, invoice_number: str) -> bytes:
+        """The invoice's PDF: the portal gives a signed blob link (getDownloadableLinkForInvoice), read at once."""
+        d = self._call("GET", "/report/invoicing/sellerInvoice/getDownloadableLinkForInvoice",
+                       params={"invoiceNumber": invoice_number})
+        link = d.get("fileDownloadPath")
+        if d.get("statusType") != "SUCCESS" or not link:
+            raise RuntimeError(f"Myntra invoice {invoice_number}: no PDF link ({str(d.get('statusMessage'))[:80]})")
+        r = self.http.get(link, timeout=self.timeout)
+        if r.status_code != 200 or not r.content.startswith(b"%PDF"):
+            raise RuntimeError(f"Myntra invoice {invoice_number}: PDF answered HTTP {r.status_code}")
+        return r.content
+
     def payment_advices(self) -> dict[str, list]:
         """utrNumber -> advice ids of the payouts the dashboard still shows (Last Payment)."""
         out: dict[str, list] = {}

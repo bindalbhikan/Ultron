@@ -59,6 +59,16 @@ here is a secret. Each section ends with the lessons that cost a run to learn.
   logistics rate card PDF (`rate-cards/ratecard/user` + `file-manager/getDownloadUrl`). FMCC's login is refused
   recommendations ("PartnerType or userId is null or invalid"). Now and then a quote has no PPMP breakdown or
   answers 5xx: asked again. A fixed fee slab "start 250" is charged above 250.
+* **Invoicer** (Reports > Invoicer, `myntra-expense`, read only, captured 11 Dec 2026): `POST
+  /report/invoicing/getInvoice/` (`invoiceFromDate` / `invoiceToDate`, `pageNo` from 1, `pageSize` 100, answer
+  `results` + `totalCount`) lists the invoices, credit notes and commercial debit notes Myntra issued the account,
+  plus the return pickup invoices (`rvpSellerInvoice`, billed by Flipkart India): those come only with an empty
+  `invoiceSubType`, the portal's screen sends a list that leaves them out. `GET
+  /report/invoicing/sellerInvoice/getDownloadableLinkForInvoice?invoiceNumber=` gives a signed blob link to the PDF.
+  The browser also sends a Basic `Authorization` header on these calls; the saved login works without it.
+  `totalAmount` is with GST, except the FM reimbursement credit notes, whose `totalAmount` is the value before GST
+  (the PDF's total is used). The return pickup PDFs leave the IGST cell an unfilled template.
+  `getBulkInvoiceZipViaEmail` mails a zip instead (not used).
 * Buyer site (`www.myntra.com`): fixed rule, bots read it with Scrapy spiders only, no browser. On
   4 Nov 2026 a Patchright page load failed with `ERR_HTTP2_PROTOCOL_ERROR` (bundled Chromium and
   installed Chrome), while the Scrapy zero TD run from the office PC took 94 seconds. GitHub's
