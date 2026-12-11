@@ -75,6 +75,11 @@ class SessionExpired(RuntimeError):
     """The saved portal session is missing, invalid or logged out."""
 
 
+class PortalDown(RuntimeError):
+    """The portal itself failed (HTTP 5xx, its gateway's error page, "Internal server error"): not a logout. 11 Dec
+    2026: a 503 / 504 page was read as "logged out" and MAIN / DBCC / FMCC reports and payments were left out."""
+
+
 from ..core.shapes import PortalChanged  # noqa: E402,F401 - raised by checked_jobs, caught by callers
 
 
@@ -327,18 +332,24 @@ class MyntraPortal:
     # with it unchanged). Asked again after these pauses before it counts as logged out; HTTP 401 / 403 and the login
     # page are a real logout at once.
     AUTH_RETRY_PAUSES = (10, 30, 60)
+    DOWN_RETRY_PAUSES = (20, 60, 120)   # PortalDown: asked again after these pauses before the call fails
 
     def _call(self, method: str, path: str, **kw) -> dict:
         import time
-        for pause in (*self.AUTH_RETRY_PAUSES, None):
+        auth, down = list(self.AUTH_RETRY_PAUSES), list(self.DOWN_RETRY_PAUSES)
+        while True:
             try:
                 return self._call_once(method, path, **kw)
-            except SessionExpired as exc:
-                if pause is None or not str(exc).startswith("portal: ") or "could not be completed" not in str(exc):
+            except PortalDown as exc:
+                if not down:
                     raise
-                log.warning("Myntra portal %s: %s; asking again in %d s", path, exc, pause)
-                time.sleep(pause)
-        raise AssertionError("unreachable")
+                pause, why = down.pop(0), exc
+            except SessionExpired as exc:
+                if not auth or not str(exc).startswith("portal: ") or "could not be completed" not in str(exc):
+                    raise
+                pause, why = auth.pop(0), exc
+            log.warning("Myntra portal %s: %s; asking again in %d s", path, why, pause)
+            time.sleep(pause)
 
     def _call_once(self, method: str, path: str, **kw) -> dict:
         url = path if path.startswith("http") else f"{API}{path}"
@@ -349,11 +360,15 @@ class MyntraPortal:
             from ultron.core.http import json_of
             data = json_of(r)          # curl_cffi's answer, read by orjson
         except ValueError:
+            if r.status_code >= 500:     # the gateway's own error page (503 / 504): the portal is down, not a logout
+                raise PortalDown(f"portal down: HTTP {r.status_code}") from None
             # the login page comes back as HTML when the session has run out
             raise SessionExpired(f"portal answered HTTP {r.status_code} with a page, not data: logged out") from None
         status = data.get("status") or {}
         if r.status_code >= 400 or status.get("statusType") not in (None, "SUCCESS"):
             msg = status.get("statusMessage") or r.text[:200]
+            if r.status_code >= 500 or re.search(r"internal server error|service unavailable|timed? ?out", str(msg), re.I):
+                raise PortalDown(f"portal down: HTTP {r.status_code} {str(msg)[:120]}")
             if re.search(r"auth|login|session|unauthori", str(msg), re.I):
                 raise SessionExpired(f"portal: {msg}")
             raise RuntimeError(f"Myntra portal {path}: HTTP {r.status_code} {msg}")

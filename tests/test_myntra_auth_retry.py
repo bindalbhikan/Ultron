@@ -55,3 +55,26 @@ def test_another_login_message_is_not_asked_again(monkeypatch):
     with pytest.raises(mp.SessionExpired):
         p._call("GET", "/report/jobs")
     assert len(seen) == 1
+
+
+def test_a_gateway_error_page_is_the_portal_down_not_a_logout(monkeypatch):
+    """11 Dec 2026: HTTP 503 / 504 error pages were read as "logged out"; now asked again, then PortalDown."""
+    def page(r):
+        raise ValueError("not JSON")
+    p, seen = _portal([_Answer(504, "<html>"), _Answer(503, "<html>"), _Answer(200, OK)], monkeypatch)
+    real = OK
+    monkeypatch.setattr("ultron.core.http.json_of", lambda r: real if r.status_code == 200 else page(r))
+    assert p._call("GET", "/report/jobs") == OK
+    assert len(seen) == 3
+    p, seen = _portal([_Answer(504, "<html>")] * 4, monkeypatch)
+    monkeypatch.setattr("ultron.core.http.json_of", page)
+    with pytest.raises(mp.PortalDown):
+        p._call("GET", "/report/jobs")
+    assert len(seen) == 4
+
+
+def test_an_internal_server_error_message_is_the_portal_down(monkeypatch):
+    err = {"status": {"statusType": "ERROR", "statusMessage": "Internal server error while scheduling report job."}}
+    p, seen = _portal([_Answer(200, err), _Answer(200, OK)], monkeypatch)
+    assert p._call("POST", "/report/jobs/schedule") == OK
+    assert len(seen) == 2

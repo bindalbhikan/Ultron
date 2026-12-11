@@ -25,7 +25,7 @@ def test_a_claim_disputed_once_is_named_not_disputed_again(monkeypatch):
                 3: {"ticketId": 3, "status": "ACCEPT", "fwTicketId": None}})
     lines = tickets.open_disputes(p, "FMCC", [1, 2, 3], live=True)
     assert p.disputed == [1]
-    assert lines[0] == "FMCC SPF disputes: 1 opened of 3 due"
+    assert lines[0] == "FMCC SPF disputes: 1 opened of 1 due"   # 2 disputed once already, 3 accepted
     assert "1 rejected again after a dispute" in lines[1] and lines[1].endswith(": 2")
 
 

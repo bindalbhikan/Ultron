@@ -163,7 +163,7 @@ class Open(unittest.TestCase):
             lines = tickets.open_disputes(portal, "MAIN", ["1", "2", "3"], live=True)
         self.assertEqual(portal.spf_dispute.call_count, 2)
         self.assertEqual(portal.spf_claim.call_count, 3)
-        self.assertIn("2 opened of 3 due", lines[0])
+        self.assertIn("2 opened of 2 due", lines[0])   # 2 = no longer rejected
 
     def test_one_failure_does_not_stop_the_rest(self):
         portal = mock.Mock()

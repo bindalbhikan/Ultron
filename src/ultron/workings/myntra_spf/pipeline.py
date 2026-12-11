@@ -143,7 +143,8 @@ def fetch_account(account: str, today: date, dest: Path, notes: list[str],
                     tries[key] = tries.get(key, 0) + 1
                     log.warning("%s report %s %s..%s refused (try %d): %s", account, rid, a, b, tries[key], exc)
                     if rid == mp.SJIT_RETURNS_REPORT_ID:     # SJIT claims only: never holds up the run
-                        notes.append(f"{account} SJIT returns report {a}..{b} refused, no SJIT claim from it today")
+                        notes.append(f"{account} SJIT returns report {a}..{b} not given ({str(exc)[:60]}), "
+                                     "no SJIT claim from it today")
                         q.pop(0)
                         continue
                     if tries[key] < 3:

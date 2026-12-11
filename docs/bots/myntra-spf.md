@@ -187,3 +187,8 @@ the old master's sheets are read once (`engine._data_book`).
 RSTN and Inward Rejections claims (need the RSTN / inward reports matched to what we received).
 
 **No claim on a guess**: when the ERP or OMSGuru could not be read, no SPF claim is raised that run and the report names the source (a received return could look lost). An account whose portal reports failed gets no claim that run, and neither does a return whose OMSGuru lookup failed.
+
+* **Notes on Telegram** (11 Dec 2026): `SPF disputes: n opened of m due` counts only claims the portal still takes a
+  dispute for (a claim rejected again after its one dispute is named on its own line, not as due). A SJIT returns
+  report the portal did not give names the portal's reason. A Myntra outage (503 / 504) is named as the portal down,
+  not "logged out", after the call was asked again three times.

@@ -617,11 +617,12 @@ def open_disputes(portal, account: str, ids: list[str], live: bool) -> list[str]
     """Dispute every one of them (live; owner's rule, no cap), or count them. Lines for the report."""
     if not live:
         return [f"{account} SPF disputes: {len(ids)} due, none opened (MYNTRA_SPF_DISPUTE is off)"]
-    done, failed, again = 0, 0, []
+    done, failed, again, closed = 0, 0, [], 0
     for tid in ids:
         try:
             claim = portal.spf_claim(tid)
             if claim.get("status") != "REJECT":
+                closed += 1
                 continue
             if claim.get("fwTicketId"):
                 # disputed once already (its Seller Support ticket) and rejected again: the portal takes no second
@@ -634,7 +635,11 @@ def open_disputes(portal, account: str, ids: list[str], live: bool) -> list[str]
         except Exception as exc:  # noqa: BLE001 - the next ticket still goes
             log.warning("%s SPF %s dispute failed: %s", account, tid, exc)
             failed += 1
-    lines = [f"{account} SPF disputes: {done} opened of {len(ids)} due" + (f", {failed} failed" if failed else "")]
+    # due = the ones the portal still takes a dispute for (11 Dec 2026: "0 opened of 10 due" when all 10 were
+    # disputed once already and rejected again)
+    due = len(ids) - len(again) - closed
+    lines = ([f"{account} SPF disputes: {done} opened of {due} due" + (f", {failed} failed" if failed else "")]
+             if due else [])
     if again:
         lines.append(f"{account} SPF: {len(again)} rejected again after a dispute (the portal takes no second one; "
                      f"Partner Support): {', '.join(again[:20])}" + (" ..." if len(again) > 20 else ""))
