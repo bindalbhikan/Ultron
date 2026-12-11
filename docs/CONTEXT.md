@@ -78,7 +78,7 @@ AGENT WORK/
   AGENT LOGS/<OCT-26>/<29-10-26>/          every run's hyper log
   MYNTRA/   MYNTRA DAILY REPORTS/ (up to 15 Nov 2026 only), MYNTRA DAILY RETURN DELIVERY REPORT.xlsx,
             MYNTRA ZERO TD SHEETS/ (MYNTRA ZERO TD UPDATE SHEET.xlsx = the styles to check, MYNTRA ZERO TD SUMMARY SHEET.xlsx =
-            times at MRP per style / day / month, <MON-YY>/<dd-mm-yy>/ every check), MYNTRA SIZE CHART WORKING/, MYNTRA ORDER RETURN REPORTS .../
+            times at MRP per style / day / month, <MON-YY>/<dd-mm-yy>/ every check), MYNTRA ADS/ (MYNTRA ADS REPORT.xlsx), MYNTRA SIZE CHART WORKING/, MYNTRA ORDER RETURN REPORTS .../
   AJIO/     Ajio Daily Order Tat Check Working/ (TAT master), Ajio Ads Gap Working/
   DAILY REPORTING/   DAILY SALE REPORT BINDAL/ (SALE REPORT.xlsx, PORTAL SALE REPORT.xlsx), VMS/ (the daily reports in one place)
   PORTAL REPORTS/    <MYNTRA|AJIO|FLIPKART>/<YYYY>/<Mon-YY>/<PORTAL> [<ACCOUNT>] ORDER|RETURN|PAYMENT REPORT <MON-YY>
@@ -99,7 +99,9 @@ AGENT WORK/
 
 A bot that finds its file by name looks in its portal's folder (`AREA = "MYNTRA"` in the Myntra
 workings); the others use Drive ids (`SALE_DRIVE_FILE_ID`, `VMS_DRIVE_FILE_ID`,
-`TAT_DRIVE_FOLDER_ID`, `AJIO_ADS_FOLDER_ID`). New agent work goes into the portal's folder.
+`TAT_DRIVE_FOLDER_ID`, `AJIO_ADS_FOLDER_ID`). New agent work goes into the portal's folder, `AGENT WORK/<PORTAL>/<WORKING>`
+(owner, 11 Dec 2026: Myntra Ads moved from `AGENT WORK/MYNTRA ADS` to `AGENT WORK/MYNTRA/MYNTRA ADS`); only a working that
+spans portals stays at the top.
 
 ## The agent's reporting sheet
 

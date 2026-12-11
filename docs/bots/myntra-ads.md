@@ -2,7 +2,7 @@
 
 **When**: 11:00 AM daily. On demand: `/myntraads` (Telegram, Myntra menu "📣 Ads report"), the app's controls.
 
-**Result**: `AGENT WORK/MYNTRA ADS/MYNTRA ADS REPORT.xlsx` (replaced each run), a Telegram summary with the Excel,
+**Result**: `AGENT WORK/MYNTRA/MYNTRA ADS/MYNTRA ADS REPORT.xlsx` (since 11 Dec 2026; was `AGENT WORK/MYNTRA ADS`) (replaced each run), a Telegram summary with the Excel,
 and the dashboard's Ads tab (`myntra_ads`). Read only: nothing is changed on Myntra.
 
 * Source: the Myntra Ads API (`portals/myntra_ads.py`, calls in `docs/knowledge/myntra-ads.md`), on the owner's

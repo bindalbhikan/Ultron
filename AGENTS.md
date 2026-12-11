@@ -53,6 +53,10 @@ Keep PROJECT_CONTEXT.md current with the active task and verified state.
   newly requested ones, so every report reads the same files.
 - Daily Myntra return delivery workbook rows require that account's validated Orders report; a missing or
   stale Orders report leaves its existing rows unchanged, since cancellation/RTO classification needs it.
+- **Drive folders by portal** (owner, 11 Dec 2026): a working of one portal keeps its files in that portal's folder,
+  `AGENT WORK/<PORTAL>/<WORKING>` (`MYNTRA`, `FLIPKART`, `AJIO` ...; `agent_folder("MYNTRA", "MYNTRA ADS")`), never a new
+  folder at the top of AGENT WORK. Only a working that spans portals (SPF CLAIMS, MASTER SHEET, BUSINESS REPORTING,
+  STOCK UPDATE, AGENT LOGS ...) stays at the top.
 - Seller specifics live in `agent.toml` and `src/ultron/workings/`; `src/ultron/` core never names Bindal.
 - Free Cloudflare plan: at most **5 cron triggers** (`worker/wrangler.toml`); each `SCHEDULE` entry in
   `worker/src/worker.js` must use a time the triggers fire at.

@@ -17,7 +17,7 @@ STYLES and named; when the campaigns do not add up to the account's spend the CA
 revenue / ROI are shown only when Myntra's revenue data is updated past the end of yesterday.
 Ad revenue is Myntra's attributed revenue (direct + indirect, by order date), not the net sale.
 
-Output: Drive AGENT WORK/MYNTRA ADS/MYNTRA ADS REPORT.xlsx (replaced each run), a Telegram summary and the dashboard.
+Output: Drive AGENT WORK/MYNTRA/MYNTRA ADS/MYNTRA ADS REPORT.xlsx (replaced each run), a Telegram summary and the dashboard.
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ from ..portals import myntra_ads as ma
 
 log = logging.getLogger("bindal.myntra_ads")
 
-FOLDER = "MYNTRA ADS"
+FOLDER = ("MYNTRA", "MYNTRA ADS")   # AGENT WORK/MYNTRA/MYNTRA ADS: a portal's working in its folder (owner, 11 Dec 2026)
 REPORT_NAME = "MYNTRA ADS REPORT.xlsx"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 DAYS = 30                 # campaigns, placements and styles over the last 30 days
@@ -414,7 +414,7 @@ def summary_text(data: list[dict], styles: list[list], checks: list[str], yday: 
                                   f"ROI {s[c['ROI']]}, {s[c['UNITS']]} sold"))
     if checks:
         lines += ["", "<b>Left out</b>"] + [telegram.esc("• " + c) for c in checks]
-    lines += ["", f"📁 Drive: AGENT WORK / {FOLDER} / {REPORT_NAME} (ACTION sheet: what to do today)"]
+    lines += ["", f"📁 Drive: AGENT WORK / {' / '.join(FOLDER)} / {REPORT_NAME} (ACTION sheet: what to do today)"]
     return "\n".join(lines)
 
 
@@ -451,7 +451,7 @@ def run(args) -> int:
     path = workbook(output_dir("myntra_ads") / REPORT_NAME, data, styles, checks, yday)
     if not args.no_upload:
         from ..core.drive import agent_folder
-        agent_folder(FOLDER, create=True).put(path, XLSX)
+        agent_folder(*FOLDER, create=True).put(path, XLSX)
     text = summary_text(data, styles, checks, yday)
     if args.no_telegram:
         print(text)
