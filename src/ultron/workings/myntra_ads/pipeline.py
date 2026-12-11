@@ -7,7 +7,11 @@ opens that spent in the last 30 days:
   * styles over the last 30 days (campaign -> ad group -> style views, paged), with BRAND / MASTER STYLE CODE from the
     one SKU master by MYNTRA STYLE ID, and an ACTION: PAUSE (spend with no sale), CHECK (ROI under
     MYNTRA_ADS_MIN_ROI), BOOST (ROI from MYNTRA_ADS_GOOD_ROI with 2+ units);
-  * wallet (paid release orders, free PLA credit) and Myntra's suggestion cards.
+  * wallet (paid release orders, free PLA credit) and Myntra's suggestion cards;
+  * (owner, 11 Dec 2026) an ACTION sheet first (only the styles to act on, money at stake first), stock per style from
+    today's Seller_Inventory_Report of every Myntra account (made by the 9:30 AM myntra-reports run, never asked for
+    here) with "PAUSE: no stock" for a live style with none, yesterday's ROI against the 7 days, wallet days left,
+    a 7-day ROI per day, expired campaigns last, and the best / worst placement.
 Checks before anything is sent (data is never wrong): a campaign whose styles do not add up to its spend is left out of
 STYLES and named; when the campaigns do not add up to the account's spend the CAMPAIGNS sheet is named; yesterday's
 revenue / ROI are shown only when Myntra's revenue data is updated past the end of yesterday.
@@ -40,11 +44,13 @@ TOLERANCE = 1.0           # rupees: rounding between the API's levels
 
 METRICS = ["SPEND", "REVENUE", "ROI", "UNITS", "IMPRESSIONS", "CLICKS", "CTR %", "CPC", "CVR %"]
 STYLE_HEAD = ["ACCOUNT", "STYLE ID", "BRAND", "MASTER STYLE CODE", "PRODUCT", "LIVE IN", "LAST SPEND DATE",
-              "SPEND TODAY", "CAMPAIGNS", *METRICS, "ACTION"]
+              "SPEND TODAY", "STOCK", "CAMPAIGNS", *METRICS, "ACTION"]
 COL = {h: i for i, h in enumerate(STYLE_HEAD)}
 LIVE_CAMPAIGN = {"LIVE", "DAILY_BUDGET_MET"}
 LIVE_AD_GROUP = "ADGROUP_STATUS_LIVE"
 LOOKBACK = 8              # the last spend date: today and the 7 days before (live ad groups only)
+INVENTORY_REPORT_ID = 16  # Seller_Inventory_Report: a snapshot made daily by myntra-reports at 9:30 AM
+ACTION_ORDER = ("PAUSE: no stock", "PAUSE: no sale", "CHECK: low ROI", "BOOST: high ROI")
 
 
 def _totals(spend, revenue, units, impressions, clicks) -> list:
@@ -78,7 +84,10 @@ def add(rows) -> dict:
     return {k: out[k] for k in ("spend", "revenue", "units", "impressions", "clicks")}
 
 
-def action(spend: float, revenue: float, units: float, min_roi: float, good_roi: float, no_sale: float) -> str:
+def action(spend: float, revenue: float, units: float, min_roi: float, good_roi: float, no_sale: float,
+           live: bool = False, stock: int | None = None) -> str:
+    if live and stock == 0:          # an ad that runs on a style with no stock: every rupee is lost
+        return "PAUSE: no stock"
     if spend >= no_sale and units == 0:
         return "PAUSE: no sale"
     roi = revenue / spend if spend else 0
@@ -120,6 +129,40 @@ def master_styles() -> dict[str, dict]:
                     *[pl.col(c).cast(pl.Utf8) for c in cols])
           .filter(pl.col("ID").is_not_null() & (pl.col("ID") != "")).unique("ID", keep="first"))
     return {r["ID"]: r for r in df.iter_rows(named=True)}
+
+
+def stock_by_style(today: date, checks: list[str]) -> dict[str, int]:
+    """Style id -> units in stock (inventory count per SKU, the highest a warehouse lists, summed over the sizes) from
+    today's Seller_Inventory_Report of each Myntra account. Its "sellable inventory count" is not used: it shows 0
+    for styles that are in stock on www.myntra.com (11 Dec 2026). An account without today's report is named and
+    its styles have no stock figure (never taken as 0)."""
+    import io
+
+    import polars as pl
+
+    from ..core import clients
+    from ..portals import myntra as mp
+    frames = []
+    for account in mp.ACCOUNTS:
+        try:
+            portal = clients.myntra(account)
+            jobs = [j for j in portal.jobs(100) if j.get("reportId") == INVENTORY_REPORT_ID
+                    and str(j.get("status")).upper() == "COMPLETED" and j.get("successFile")
+                    and mp._ts(j.get("createdOn")) == today]
+            if not jobs:
+                checks.append(f"Myntra {account}: no inventory report made today - its styles have no STOCK")
+                continue
+            _, data = portal.download(max(jobs, key=lambda j: j.get("createdOn") or 0))
+            clients.myntra_done(portal, account)
+            df = pl.read_csv(io.BytesIO(data), infer_schema_length=0)
+            frames.append(df.select(pl.col("style id").str.strip_chars().alias("ID"), pl.col("sku id"),
+                                    pl.col("inventory count").cast(pl.Int64, strict=False).fill_null(0).alias("Q")))
+        except Exception as exc:  # noqa: BLE001 - stock is extra: named, the report goes on
+            checks.append(f"Myntra {account}: inventory report not read ({str(exc)[:80]}) - its styles have no STOCK")
+    if not frames:
+        return {}
+    sku = pl.concat(frames).group_by("ID", "sku id").agg(pl.col("Q").max())
+    return dict(sku.group_by("ID").agg(pl.col("Q").sum()).iter_rows())
 
 
 def collect(ads: ma.MyntraAds, acc: ma.AdAccount, yday: date, checks: list[str]) -> dict | None:
@@ -194,7 +237,8 @@ def collect(ads: ma.MyntraAds, acc: ma.AdAccount, yday: date, checks: list[str])
             "yday": days.get(yday) or add([])}
 
 
-def style_rows(data: list[dict], master: dict, thresholds: tuple[float, float, float]) -> list[list]:
+def style_rows(data: list[dict], master: dict, thresholds: tuple[float, float, float],
+               stock: dict[str, int] | None = None) -> list[list]:
     """One row per account + style (summed over its campaigns), most spend first."""
     by: dict[tuple, dict] = {}
     for d in data:
@@ -213,12 +257,37 @@ def style_rows(data: list[dict], master: dict, thresholds: tuple[float, float, f
     out = []
     for (account, sid), r in sorted(by.items(), key=lambda kv: -kv[1]["spend"]):
         m = master.get(sid) or {}
+        units = (stock or {}).get(sid)
         out.append([account, int(sid) if sid.isdigit() else sid, m.get("Brand") or "", m.get("MASTER STYLE CODE") or "",
                     r["name"], "; ".join(sorted(r["live"])), r["last"], round(r["today"], 2) if r["live"] else None,
-                    ", ".join(sorted(r["campaigns"])),
+                    units, ", ".join(sorted(r["campaigns"])),
                     *_totals(r["spend"], r["revenue"], r["units"], r["impressions"], r["clicks"]),
-                    action(r["spend"], r["revenue"], r["units"], *thresholds)])
+                    action(r["spend"], r["revenue"], r["units"], *thresholds, live=bool(r["live"]), stock=units)])
     return out
+
+
+def action_rows(styles: list[list]) -> list[list]:
+    """The ACTION sheet: only the styles to act on, by action (no stock, no sale, low ROI, boost), most spend first."""
+    rank = {a: i for i, a in enumerate(ACTION_ORDER)}
+    picked = [s for s in styles if s[-1]]
+    return sorted(picked, key=lambda s: (rank.get(s[-1], 9), -(s[COL["SPEND"]] or 0)))
+
+
+def wallet_days(balance: float | None, week: dict) -> float | None:
+    """Days the paid wallet lasts at the last 7 days' average spend; None without a balance or spend."""
+    per_day = week["spend"] / 7
+    return round(balance / per_day, 1) if balance is not None and per_day > 0 else None
+
+
+def rolling_roi(days: dict, day: date) -> float | None:
+    """The 7 days up to `day`: revenue / spend from the sums."""
+    w = add(v for k, v in days.items() if day - timedelta(days=6) <= k <= day)
+    return round(w["revenue"] / w["spend"], 2) if w["spend"] else None
+
+
+def campaign_order(c: dict) -> tuple:
+    """Live campaigns first (most spend first), ended / expired ones last."""
+    return (c.get("campaign_status") not in LIVE_CAMPAIGN, -flat(c["campaign_metrics"])["spend"])
 
 
 def workbook(path: Path, data: list[dict], styles: list[list], checks: list[str], yday: date) -> Path:
@@ -231,14 +300,17 @@ def workbook(path: Path, data: list[dict], styles: list[list], checks: list[str]
                 row[1] = row[2] = None
             summary.append([d["name"], label, *row, "revenue not updated past yesterday" if label == "YESTERDAY"
                             and not d["fresh"] else ""])
+        left = wallet_days(ma.num(w.get("ro_balance")) if w else None, d["week"])
         summary.append([d["name"], "WALLET", ma.num(w.get("ro_balance")) if w else None, *[None] * 8,
-                        f"wallet balance; PLA credit {ma.num(w.get('fc_balance')):,.2f}" if w else "wallet not read"])
+                        (f"wallet balance; PLA credit {ma.num(w.get('fc_balance')):,.2f}"
+                         + (f"; about {left} days left at the 7-day average spend" if left is not None else ""))
+                        if w else "wallet not read"])
         for day in sorted(d["days"], reverse=True):
             row = _totals(**d["days"][day])
             if day == yday and not d["fresh"]:
                 row[1] = row[2] = None
-            daily.append([d["name"], day, *row])
-        for c in sorted(d["campaigns"], key=lambda c: -flat(c["campaign_metrics"])["spend"]):
+            daily.append([d["name"], day, *row, None if day == yday and not d["fresh"] else rolling_roi(d["days"], day)])
+        for c in sorted(d["campaigns"], key=campaign_order):
             camps.append([d["name"], c.get("campaign_name"), c.get("campaign_status"), *_totals(**flat(c["campaign_metrics"]))])
         for p in d["placements"]:
             places.append([d["name"], p.get("placement_name"), *_totals(**flat(p["campaign_metrics"]))])
@@ -246,8 +318,9 @@ def workbook(path: Path, data: list[dict], styles: list[list], checks: list[str]
             [f"Campaigns, placements and styles: {yday - timedelta(days=DAYS - 1):%d %b} - {yday:%d %b %Y}."],
             *[[c] for c in checks]]
     return write_sheets(path, [
+        ("ACTION", STYLE_HEAD, action_rows(styles)),
         ("SUMMARY", ["ACCOUNT", "PERIOD", *METRICS, "NOTE"], summary),
-        ("DAILY", ["ACCOUNT", "DATE", *METRICS], daily),
+        ("DAILY", ["ACCOUNT", "DATE", *METRICS, "7-DAY ROI"], daily),
         ("STYLES", STYLE_HEAD, styles),
         ("CAMPAIGNS", ["ACCOUNT", "CAMPAIGN", "STATUS", *METRICS], camps),
         ("PLACEMENTS", ["ACCOUNT", "PLACEMENT", *METRICS], places),
@@ -285,14 +358,30 @@ def summary_text(data: list[dict], styles: list[list], checks: list[str], yday: 
         w = d["wallet"]
         met = [c.get("campaign_name") for c in d["campaigns"] if c.get("campaign_status") == "DAILY_BUDGET_MET"]
         lines += ["", f"<b>{telegram.esc(d['name'])}</b>", "<pre>" + telegram.esc("\n".join(table)) + "</pre>"]
+        if y[2] is not None and wk[2]:
+            change = (y[2] - wk[2]) * 100 / wk[2]
+            lines.append(("⚠️" if change <= -20 else "📈" if change >= 20 else "➖")
+                         + f" Yesterday's ROI {y[2]:.2f} vs 7-day {wk[2]:.2f}: {change:+.0f}%")
         if w:
-            lines.append(f"💰 Wallet {ma.num(w.get('ro_balance')):,.0f} · PLA credit {ma.num(w.get('fc_balance')):,.0f}")
+            bal = ma.num(w.get("ro_balance"))
+            left = wallet_days(bal, d["week"])
+            lines.append(f"💰 Wallet {bal:,.0f} · PLA credit {ma.num(w.get('fc_balance')):,.0f}"
+                         + (f" · about {left:g} days left" if left is not None else ""))
+            if left is not None and left <= 5:
+                lines.append(f"   👉 Top up by {yday + timedelta(days=1 + int(left)):%d %b}")
+        places = [(p.get("placement_name"), _totals(**flat(p["campaign_metrics"]))) for p in d["placements"]]
+        places = [(n, t[2]) for n, t in places if t[2] is not None and t[0] >= 500]   # 500+ spent: a fair ROI
+        if len(places) > 1:
+            best, worst = max(places, key=lambda x: x[1]), min(places, key=lambda x: x[1])
+            lines.append(telegram.esc(f"📍 Placements, {DAYS} days: best {best[0]} ROI {best[1]:.2f} · "
+                                      f"worst {worst[0]} ROI {worst[1]:.2f}"))
         if met:
             lines.append(f"⏱ Daily budget met: {len(met)} campaign(s)")
         if d["cards"]:
             lines.append("💡 " + telegram.esc("; ".join(d["cards"][:3])))
     c = COL
-    pause = [s for s in styles if s[-1].startswith("PAUSE")]
+    no_stock = [s for s in styles if s[-1] == "PAUSE: no stock"]
+    pause = [s for s in styles if s[-1] == "PAUSE: no sale"]
     live_pause = [s for s in pause if s[c["LIVE IN"]]]
     check = [s for s in styles if s[-1].startswith("CHECK") and s[c["LIVE IN"]]]
     boost = [s for s in styles if s[-1].startswith("BOOST")]
@@ -301,6 +390,10 @@ def summary_text(data: list[dict], styles: list[list], checks: list[str], yday: 
               f"still live: {len(live_pause)}",
               f"⚠️ Low ROI, live: {len(check)} · 🚀 High ROI: {len(boost)}",
               "<i>Pause these (live, no sale; last spend date):</i>" if live_pause else ""]
+    if no_stock:
+        lines.insert(-3, f"📦 Ads live on styles with no stock: {len(no_stock)} - pause today: "
+                     + telegram.esc(", ".join(str(s[c["STYLE ID"]]) for s in no_stock[:10]))
+                     + (" ..." if len(no_stock) > 10 else ""))
     for s in live_pause[:8]:
         last = s[c["LAST SPEND DATE"]]
         lines.append(telegram.esc(f"  • {s[c['STYLE ID']]} {s[c['MASTER STYLE CODE']] or s[c['PRODUCT']][:20]}: "
@@ -313,7 +406,7 @@ def summary_text(data: list[dict], styles: list[list], checks: list[str], yday: 
                                   f"ROI {s[c['ROI']]}, {s[c['UNITS']]} sold"))
     if checks:
         lines += ["", "<b>Left out</b>"] + [telegram.esc("• " + c) for c in checks]
-    lines += ["", f"📁 Drive: AGENT WORK / {FOLDER} / {REPORT_NAME}"]
+    lines += ["", f"📁 Drive: AGENT WORK / {FOLDER} / {REPORT_NAME} (ACTION sheet: what to do today)"]
     return "\n".join(lines)
 
 
@@ -345,7 +438,8 @@ def run(args) -> int:
     except Exception as exc:  # noqa: BLE001 - the brand / style code columns stay empty, named
         master = {}
         checks.append(f"MasterSheet not read ({str(exc)[:80]}) - BRAND / MASTER STYLE CODE empty")
-    styles = style_rows(data, master, thresholds)
+    stock = stock_by_style(date.today(), checks)
+    styles = style_rows(data, master, thresholds, stock)
     path = workbook(output_dir("myntra_ads") / REPORT_NAME, data, styles, checks, yday)
     if not args.no_upload:
         from ..core.drive import agent_folder
@@ -364,9 +458,10 @@ def run(args) -> int:
                       "month": dict(zip(METRICS, _totals(**d["month"]))),
                       "wallet": ma.num(d["wallet"].get("ro_balance")) if d["wallet"] else None,
                       "pla_credit": ma.num(d["wallet"].get("fc_balance")) if d["wallet"] else None} for d in data],
-        "styles": {"total": len(styles), "pause": sum(1 for s in styles if s[-1].startswith("PAUSE")),
-                   "pause_live": sum(1 for s in styles if s[-1].startswith("PAUSE") and s[COL["LIVE IN"]]),
-                   "pause_spend": round(sum(s[COL["SPEND"]] for s in styles if s[-1].startswith("PAUSE")), 2),
+        "styles": {"total": len(styles), "pause": sum(1 for s in styles if s[-1] == "PAUSE: no sale"),
+                   "pause_live": sum(1 for s in styles if s[-1] == "PAUSE: no sale" and s[COL["LIVE IN"]]),
+                   "pause_spend": round(sum(s[COL["SPEND"]] for s in styles if s[-1] == "PAUSE: no sale"), 2),
+                   "no_stock": sum(1 for s in styles if s[-1] == "PAUSE: no stock"),
                    "low_roi": sum(1 for s in styles if s[-1].startswith("CHECK")),
                    "boost": sum(1 for s in styles if s[-1].startswith("BOOST"))}})
     return 0
