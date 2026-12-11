@@ -2,7 +2,7 @@
 
 The ads login is the owner's own sign-in (Myntra refuses a bot's sign-in; it is never worked around): the owner signs
 in once in Chrome and copies the Cookie header of a spectrum-advertising-api.myntra.com call from DevTools, and
-scripts/myntra/myntra_ads_session.py saves it on the Telegram worker (KV, /api/portal-token?portal=myntra_ads). Each
+scripts/myntra/myntra_session.py ADS saves it on the Telegram worker (KV, /api/portal-token?portal=myntra_ads). Each
 run renews the cookies through the boot call and saves them back quietly; the login lasts 30 days from its last use.
 A run never signs out. HTTP 403 "Forbidden:Unauthorized" = the login ended: SessionExpired asks for a new one.
 
@@ -129,7 +129,7 @@ def save_session(cookies: dict[str, str], source: str = "bot") -> bool:
 class MyntraAds:
     def __init__(self, cookies: dict[str, str], timeout: float = 60):
         if not cookies.get("erp.at") and not cookies.get("session"):
-            raise SessionExpired("no Myntra Ads login saved (python scripts/myntra/myntra_ads_session.py)")
+            raise SessionExpired("no Myntra Ads login saved (python scripts/myntra/myntra_session.py ADS)")
         self.http = http.client(timeout=timeout, headers={
             "x-myntra-app-name": "mintadvantage", "X-Requested-With": "XMLHttpRequest", "Accept": "application/json",
             "Origin": SITE, "Referer": SITE + "/", "User-Agent": UA})
@@ -157,7 +157,7 @@ class MyntraAds:
         r = retry_call(once, tries=3, wait=backoff(5, 30), on=http.PASSING, log=log, what=f"Myntra Ads {path}")
         if r.status_code in (401, 403):
             raise SessionExpired(f"Myntra Ads login ended (HTTP {r.status_code} on {path}): sign in again and run "
-                                 "python scripts/myntra/myntra_ads_session.py")
+                                 "python scripts/myntra/myntra_session.py ADS")
         if r.status_code >= 500:   # one more try after a pause: the reporting service answers 5xx at times
             r = retry_call(once, tries=2, wait=backoff(20, 20), on=http.PASSING, log=log, what=f"Myntra Ads {path}")
         r.raise_for_status()

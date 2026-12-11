@@ -31,7 +31,7 @@ and the dashboard's Ads tab (`myntra_ads`). Read only: nothing is changed on Myn
   not used: it stops at 1,000 rows (a month's file was cut, 9 Dec 2026).
 * Login: Myntra refuses a bot's own sign-in and it is never worked around. The owner signs in on
   advertising.myntra.com in Chrome once, copies the Cookie header of a `spectrum-advertising-api` request, and runs
-  `python scripts/myntra/myntra_ads_session.py` (from `scripts/myntra/ads.txt` or the clipboard). It goes to the
+  `python scripts/myntra/myntra_session.py ADS` (from `scripts/myntra/ads.txt` or the clipboard). It goes to the
   worker (KV `myntra_ads_session`, `/api/portal-token?portal=myntra_ads`); each run renews it (boot call) and saves
   it back, so it lasts while the bot runs (30 days from the last use). An ended login (HTTP 403
   "Forbidden:Unauthorized") fails the run with a Telegram message asking for a new one. The bot never signs out.

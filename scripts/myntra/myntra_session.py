@@ -1,11 +1,18 @@
 #!/usr/bin/env python
-"""Save a Myntra partner portal login for the bots, per seller account.
+"""Save a Myntra login for the bots: the partner portal per seller account, and the Myntra Ads login (ADS). One
+script for both (owner, 11 Dec 2026; myntra_ads_session.py merged in here).
 
-    python scripts/myntra/myntra_session.py                  every account with a file in scripts/myntra/:
+    python scripts/myntra/myntra_session.py                  every login with a file in scripts/myntra/:
                                                       main.txt (MAIN 19170), dbcc.txt (DBCC 32207),
-                                                      fmcc.txt (FMCC 35426), exim.txt (EXIM 109704)
-    python scripts/myntra/myntra_session.py ACCOUNT          that account: its .txt file, else the clipboard
-    python scripts/myntra/myntra_session.py ACCOUNT FILE     that account from FILE
+                                                      fmcc.txt (FMCC 35426), exim.txt (EXIM 109704), ads.txt (ADS)
+    python scripts/myntra/myntra_session.py ACCOUNT          that account (or ADS): its .txt file, else the clipboard
+    python scripts/myntra/myntra_session.py ACCOUNT FILE     that account (or ADS) from FILE
+
+Myntra Ads (ADS; Myntra refuses a bot's own sign-in, so the owner signs in once): sign in on
+https://advertising.myntra.com, F12 > Network > reload > any spectrum-advertising-api.myntra.com request > Headers,
+copy the request headers (or the "cookie" value) into scripts/myntra/ads.txt or the clipboard. Only the ads cookies
+are kept; they are checked against the ads API (the boot call must list ad accounts), then saved on the Telegram
+worker (KV myntra_ads_session) and in myntra_session_ads.json here (git-ignored). Each myntra-ads run renews them.
 
 How to get the login, once per account:
   1. In Chrome, log in on https://partners.myntrainfo.com with that account.
@@ -35,7 +42,9 @@ sys.path.insert(0, str(ROOT / "src"))
 from ultron.workings.portals.myntra import SELLERS as ACCOUNTS, MyntraPortal, SessionExpired, parse_session  # noqa: E402
 
 REPO = "bindalbhikan/Ultron"
-DROP = ROOT / "scripts" / "myntra"  # main.txt, dbcc.txt, fmcc.txt, exim.txt: request headers copied from DevTools
+ADS = "ADS"   # the Myntra Ads login (advertising.myntra.com), not a seller account
+LOGINS = [*ACCOUNTS, ADS]
+DROP = ROOT / "scripts" / "myntra"  # main.txt, dbcc.txt, fmcc.txt, exim.txt, ads.txt: request headers copied from DevTools
 
 
 def clipboard() -> str:
@@ -100,8 +109,40 @@ def secret_by_api(name: str, value: str) -> tuple[bool, str]:
     return http.ok(p), f"HTTP {p.status_code}"
 
 
+def save_ads(text: str, where: str, push_it: bool) -> bool:
+    """Check the Myntra Ads cookies against the ads API and save them; True when saved."""
+    from dotenv import dotenv_values
+    for k, v in dotenv_values(ROOT / ".env").items():
+        os.environ.setdefault(k, v or "")
+    from ultron.workings.portals import myntra_ads as ma
+    cookies = ma.parse_cookies(text)
+    if not cookies.get("erp.at") and not cookies.get("session"):
+        print(f"{ADS}: no Myntra Ads login cookies (erp.at / session) in {where}.")
+        return False
+    ads = ma.MyntraAds(cookies)
+    try:
+        accounts = ads.boot()
+    except ma.SessionExpired as exc:
+        print(f"{ADS}: Myntra did not accept the login in {where}: {exc}")
+        return False
+    names = [ads.details(a).name or a.ad_account for a in accounts]
+    now = ads.cookies()
+    (ROOT / "myntra_session_ads.json").write_text(json.dumps(
+        {"savedAt": datetime.now().isoformat(timespec="seconds"), "source": "owner",
+         "cookie": "; ".join(f"{k}={v}" for k, v in now.items())}), encoding="utf-8")
+    print(f"{ADS}: Myntra Ads login OK, {len(accounts)} ad account(s): {', '.join(names)}")
+    if not push_it:
+        return True
+    saved = ma.save_session(now, source="owner")
+    print("Saved on the worker." if saved else "NOT saved on the worker (DASHBOARD_URL / DASHBOARD_TOKEN, or the worker "
+          "is not deployed yet): only myntra_session_ads.json here.")
+    return saved
+
+
 def save(account: str, text: str, where: str, push_it: bool) -> bool:
-    """Check one account's cookies and save them; True when saved."""
+    """Check one login's cookies and save them; True when saved."""
+    if account == ADS:
+        return save_ads(text, where, push_it)
     if "erp.at" not in text and "session" not in text:
         print(f"{account}: no portal login cookies in {where} (see the top of this script)")
         return False
@@ -129,8 +170,8 @@ def save(account: str, text: str, where: str, push_it: bool) -> bool:
 def main(argv: list[str]) -> int:
     push_it = "--no-push" not in argv
     args = [a for a in argv if a != "--no-push"]
-    if args and args[0].upper() not in ACCOUNTS:
-        print(f"Usage: python scripts/myntra/myntra_session.py [{'|'.join(ACCOUNTS)}] [FILE]")
+    if args and args[0].upper() not in LOGINS:
+        print(f"Usage: python scripts/myntra/myntra_session.py [{'|'.join(LOGINS)}] [FILE]")
         return 2
     if len(args) > 1:                       # one account, from the file given
         source = Path(args[1])
@@ -138,7 +179,7 @@ def main(argv: list[str]) -> int:
             print(f"{source} not found")
             return 1
         return 0 if save(args[0].upper(), source.read_text(encoding="utf-8-sig"), source.name, push_it) else 1
-    accounts = [args[0].upper()] if args else list(ACCOUNTS)
+    accounts = [args[0].upper()] if args else LOGINS
     done, tried = 0, 0
     for account in accounts:
         source = DROP / f"{account.lower()}.txt"
@@ -151,7 +192,7 @@ def main(argv: list[str]) -> int:
         tried += 1
         done += save(account, text, where, push_it)
     if not tried:
-        print("Nothing to do: put the copied request headers in scripts/myntra/main.txt, dbcc.txt, fmcc.txt or exim.txt")
+        print("Nothing to do: put the copied request headers in scripts/myntra/main.txt, dbcc.txt, fmcc.txt, exim.txt or ads.txt")
         return 1
     print(f"{done} of {tried} account(s) saved." + (" Delete the .txt files now: they hold live logins." if done else ""))
     return 0 if done == tried else 1

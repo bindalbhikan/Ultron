@@ -30,6 +30,10 @@ Every run renews the saved sessions, so this is needed only when Telegram says
    the GitHub secret `MYNTRA_SESSION_JSON`. One account only: `python scripts/myntra/myntra_session.py DBCC`.
 6. **Delete the `.txt` files** afterwards: they hold a live login.
 
+**Myntra Ads** (Telegram says "Myntra Ads login needed"): the same script, account `ADS`. Sign in on
+https://advertising.myntra.com, copy the headers of any `spectrum-advertising-api.myntra.com` request into
+`ads.txt` here (or the clipboard), then run `python scripts/myntra/myntra_session.py ADS`.
+
 ## Rules
 
 * **Do not log out** of the portal in that Chrome window: logging out ends the bot's session too.

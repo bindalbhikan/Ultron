@@ -194,7 +194,7 @@ here is a secret. Each section ends with the lessons that cost a run to learn.
 
 * `advertising.myntra.com`, API `spectrum-advertising-api.myntra.com/api` (`myntra-ads`). Login = the owner's own
   sign-in cookies (`erp.at`, `erp.rt`, `session`, `_xsrf`; 30 days from the last use), saved with
-  `scripts/myntra/myntra_ads_session.py` to the worker (KV `myntra_ads_session`). Myntra refuses a bot's sign-in
+  `scripts/myntra/myntra_session.py ADS` to the worker (KV `myntra_ads_session`). Myntra refuses a bot's sign-in
   (headless browser: HTTP/2 error; plain HTTP: the login POST hangs; 9 Dec 2026): never worked around.
 * Headers: `x-myntra-app-name: mintadvantage`, `X-Requested-With`, and on every `/mint/` call `ad-account-id` (AA…)
   + `business-account-id` (BA…): without them HTTP 403. The ids come from `GET /boot/mintadvantage`

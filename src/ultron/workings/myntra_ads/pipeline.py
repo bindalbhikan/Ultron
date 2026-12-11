@@ -327,7 +327,7 @@ def run(args) -> int:
         if not args.no_telegram:
             telegram.send("🔐 <b>Myntra Ads login needed</b>\n" + telegram.esc(str(exc)) +
                           "\n\nSign in at advertising.myntra.com in Chrome, copy the Cookie header of any "
-                          "spectrum-advertising-api call and run <code>python scripts/myntra/myntra_ads_session.py</code>.")
+                          "spectrum-advertising-api call and run <code>python scripts/myntra/myntra_session.py ADS</code>.")
         raise
     checks: list[str] = []
     data = []
