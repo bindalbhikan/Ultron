@@ -23,7 +23,8 @@ Every invoice, credit note and debit note Myntra issued each seller account in t
   * `DOCUMENTS`: one row per document: account, month, date, number, document, service, sub type, original invoice,
     taxable, GST, total, portal amount, signed expense / taxable / GST, the PDF it is in. `DOCUMENT` is only
     `INVOICE`, `DEBIT NOTE` or `CREDIT NOTE` (owner, 12 Dec 2026): a return pickup invoice is an `INVOICE` (its
-    `SERVICE` is `RVP_LOGISTICS`); older rows that said `RETURN PICKUP INVOICE` are rewritten so on the next run.
+    `SERVICE` is `RVP_LOGISTICS`); older rows that said `RETURN PICKUP INVOICE` are rewritten so on the next run; the receipt / refund vouchers (`mpSellerReceiptVoucher`, `mpSellerRefundVoucher`, amount 0) an
+    earlier back-fill wrote are dropped.
 * **Signs**: invoices, return pickup invoices and commercial debit notes add to the expense, credit notes take away.
   A new document type is left out of the sheet and the PDF, and named.
 * **Amounts** come from each PDF's Total line (taxable + GST = total checked). The portal's `totalAmount` is kept as

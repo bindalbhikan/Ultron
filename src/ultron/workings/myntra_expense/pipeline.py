@@ -34,6 +34,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 DOCUMENTS = {"marketPlaceSellerInvoice": ("INVOICE", 1), "rvpSellerInvoice": ("INVOICE", 1),
              "marketPlaceSellerCommercialDN": ("DEBIT NOTE", 1), "marketPlaceSellerCreditNote": ("CREDIT NOTE", -1)}
 ORDER = list(DOCUMENTS)
+KINDS = {name for name, _ in DOCUMENTS.values()}
 DOC_COLS = ["ACCOUNT", "MONTH", "INVOICE DATE", "INVOICE NO", "DOCUMENT", "SERVICE", "SUB TYPE", "ORIGINAL INVOICE",
             "TAXABLE", "GST", "TOTAL", "PORTAL AMOUNT", "EXPENSE", "EXPENSE TAXABLE", "EXPENSE GST", "PDF"]
 NUMBER = re.compile(r"Rs\s*(-?[\d,]+\.\d+)")
@@ -219,6 +220,8 @@ def read_year(path: Path | None) -> list[dict]:
             r[c] = "" if r[c] is None else str(r[c])
         if r["DOCUMENT"] == "RETURN PICKUP INVOICE":   # rows written before 12 Dec 2026
             r["DOCUMENT"] = "INVOICE"
+        if r["DOCUMENT"] not in KINDS:   # the receipt / refund vouchers written before 12 Dec 2026: not documents
+            continue
         out.append(r)
     return out
 

@@ -63,3 +63,16 @@ def test_an_invoice_listed_twice_is_taken_once():
                    _inv("CN1", "marketPlaceSellerCreditNote", 1.0)], "MAIN", checks)
     assert [d["invoiceNumber"] for d in docs] == ["IN1", "CN1"]
     assert checks == ["MAIN IN1: the portal listed it twice - taken once"]
+
+
+def test_old_workbook_keeps_only_invoice_cn_dn(tmp_path):
+    from ultron.workings.myntra_expense.pipeline import read_year, write_year
+    rows = [doc_row("MAIN", "2026-11", _inv(n, t, 10.0), "a.pdf", None, [])
+            for n, t in (("IN1", "marketPlaceSellerInvoice"), ("CN1", "marketPlaceSellerCreditNote"))]
+    old = dict(rows[0], **{"INVOICE NO": "RV1", "DOCUMENT": "RETURN PICKUP INVOICE"})
+    vouchers = [dict(rows[0], **{"INVOICE NO": f"V{i}", "DOCUMENT": k, "EXPENSE": 0.0})
+                for i, k in enumerate(("mpSellerReceiptVoucher", "mpSellerRefundVoucher"))]
+    path = write_year(tmp_path / "y.xlsx", rows + [old] + vouchers)
+    back = read_year(path)
+    assert sorted((d["INVOICE NO"], d["DOCUMENT"]) for d in back) == [
+        ("CN1", "CREDIT NOTE"), ("IN1", "INVOICE"), ("RV1", "INVOICE")]
