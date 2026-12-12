@@ -13,6 +13,8 @@ Every invoice, credit note and debit note Myntra issued each seller account in t
 * **PDFs**: one merged PDF per account and month, `MYNTRA EXPENSE <ACCOUNT> <MON-YY>.pdf` (pypdfium2), in Drive
   `AGENT WORK/MYNTRA/MYNTRA EXPENSE` beside the workbook (no year folder, owner 11 Dec 2026), ordered invoices, return pickup invoices, debit notes, credit notes,
   then by date. An account with no document that month gets no PDF.
+  Each invoice number is in the PDF and the sheet once (owner, 12 Dec 2026): one the portal lists twice is taken
+  once and named. Checked on Nov 2026 (MAIN 44, DBCC 29, FMCC 13 documents): no repeats.
 * **Workbook** `MYNTRA EXPENSE <year>.xlsx` in `AGENT WORK/MYNTRA/MYNTRA EXPENSE` (read and written anew each run; the
   months / accounts read replace their old rows, the rest are kept):
   * `SUMMARY`: per month and account, the expense per service type (`COMMISSION`, `LOGISTICS`, `RVP_LOGISTICS`,

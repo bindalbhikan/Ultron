@@ -1,6 +1,6 @@
 from datetime import date
 
-from ultron.workings.myntra_expense.pipeline import doc_row, months_of, pdf_amounts, summary_rows
+from ultron.workings.myntra_expense.pipeline import doc_row, months_of, pdf_amounts, summary_rows, unique
 
 MYNTRA = """HSN/SAC Code Description Qty Unit Price
 Total 4.0 Rs
@@ -55,3 +55,11 @@ def test_unread_pdf_leaves_tax_empty_not_short():
     b = doc_row("DBCC", "2026-11", _inv("IN2", "marketPlaceSellerInvoice", 50.0), "a.pdf", None, [])
     _, rows = summary_rows([a, b])
     assert rows[0][2:] == [168.0, 168.0, None, None, 2]
+
+
+def test_an_invoice_listed_twice_is_taken_once():
+    checks = []
+    docs = unique([_inv("IN1", "marketPlaceSellerInvoice", 1.0), _inv("IN1", "marketPlaceSellerInvoice", 1.0),
+                   _inv("CN1", "marketPlaceSellerCreditNote", 1.0)], "MAIN", checks)
+    assert [d["invoiceNumber"] for d in docs] == ["IN1", "CN1"]
+    assert checks == ["MAIN IN1: the portal listed it twice - taken once"]

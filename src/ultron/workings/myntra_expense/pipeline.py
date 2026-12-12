@@ -113,6 +113,20 @@ def _sort_key(inv: dict):
     return (ORDER.index(t) if t in ORDER else len(ORDER), inv["invoiceDate"], inv["invoiceNumber"])
 
 
+def unique(docs: list[dict], account: str, checks: list[str]) -> list[dict]:
+    """Each invoice number once (owner, 12 Dec 2026: no invoice twice in the PDF): the portal's pages can repeat a
+    document when its list shifts between page reads; a repeat is dropped and named."""
+    seen: set[str] = set()
+    out = []
+    for d in docs:
+        if d["invoiceNumber"] in seen:
+            checks.append(f"{account} {d['invoiceNumber']}: the portal listed it twice - taken once")
+            continue
+        seen.add(d["invoiceNumber"])
+        out.append(d)
+    return out
+
+
 def read_account(account: str, month: str, out_dir: Path, checks: list[str]) -> tuple[list[dict], Path | None]:
     """The month's document rows of one account and its merged PDF (None when it has no document)."""
     import pypdfium2 as pdfium
@@ -121,7 +135,7 @@ def read_account(account: str, month: str, out_dir: Path, checks: list[str]) -> 
     start, end = month_range(month)
     portal = clients.myntra(account)
     try:
-        docs = [d for d in portal.invoices(start, end) if d["invoiceDate"][:7] == month]
+        docs = unique([d for d in portal.invoices(start, end) if d["invoiceDate"][:7] == month], account, checks)
         docs.sort(key=_sort_key)
         pdf_name = f"MYNTRA EXPENSE {account} {start:%b-%y}".upper() + ".pdf"
         merged = pdfium.PdfDocument.new()
