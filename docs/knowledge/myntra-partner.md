@@ -74,6 +74,38 @@ agent without the owner's approval, and only through a working built for it.
 | `GET /api/spf/fetchNewClaim?id` | Read | the returns that can be claimed on a new SPF ticket. |
 | `POST /api/spf/createFwTicket` | **Changes** | opens a dispute on a rejected claim (`ticketId, description, orderId, returnId, trackingId, skuId, styleId, issueCategory, returnReason, attachments`), used by `myntra-spf`. The box's terms speak of notice within 7 days of RTS delivery and at least 5 images for used products; a dispute with no images was accepted on 4 Nov 2026. |
 
+### Seller Support tickets (any issue; 12 Dec 2026 capture, not built yet: plan E6)
+
+Partner Portal > Support > **Raise a Ticket** opens Myntra's seller helpdesk, a Freshdesk customer portal
+(`myntrasellersupport.freshdesk.com`), not a partnersapi call. The owner raised the first one by hand on 12 Dec 2026
+(an electricity cut stopped the day's pickup handover; a no-penalty request).
+
+* **Sign-in**: Freshworks login page (`<org>.myfreshworks.com/org/login?redirect_uri=.../freshid/customer_authorize_callback`)
+  > "Sign in with SSO" > OIDC implicit flow with Myntra's identity (`/sp/OIDC/<id>/implicit`, an `id_token` of the
+  signed-in partner user) > `/support/home`. The helpdesk user is the partner portal user, so the account is the
+  one chosen in the portal (`POST /api/partners/team/switch`) before opening Raise a Ticket. The sign-in button
+  accepts Freshworks' terms (owner's consent).
+* **Form**: `GET /support/tickets/new`, then `POST /support/tickets` (multipart, `form#new_helpdesk_ticket`, the
+  page's `authenticity_token` CSRF field and `helpdesk_ticket[form_id]`), answer = redirect to
+  `/support/tickets/<ticket number>`. Fields (`helpdesk_ticket[...]`):
+  `email` (the signed-in user, filled by the page), `cc_emails`,
+  `custom_field[cf_commercial_types_2601349]` business model: PPMP, M Direct, OMNI, SJIT-Smart assist-B2C, JIT, FBM,
+  JIT / International JIT, Project-Banglore;
+  `custom_field[cf_issue_request255573_2601349]` issue type: Catalog/Listings, Discounts /Deals/Event, Invoices,
+  Orders and Procurement, Others, Partner Portal, Payments, Reports, Returns, Sales Growth & Ads, TDS/TCS,
+  Tech issue, Training;
+  `custom_field[cf_issue_category766123_2601349]` sub-category, depends on the issue type and is searchable (a long
+  list: read it from the live form; e.g. Breaches/Performance Metrics, Cancellation not reflecting on OMS, Back Order
+  Count Mismatch, Styles not live - with positive inventory, Commission and Marketing Fee Dispute, Customer invoice
+  download, Attribute correction, Bank Details to be updated);
+  optional `cf_myntra_order_release_ids`, `cf_barcode887147`, `cf_seller_id`, `cf_myntra_warehouse_id`,
+  `cf_brand_business_unit`, `cf_tenurity_of_the_brand` (all `..._2601349`); required `cf_mobile_number_2601349`,
+  `cf_brand_name971885_2601349`; `ticket_body_attributes[description_html]` (Froala editor, HTML);
+  `cf_confirm_instructions_read_attachments_reviewed_2601349`; `attachments[][resource]` (files).
+* The owner's pickup-handover ticket used PPMP > Orders and Procurement > Breaches/Performance Metrics, brand
+  "all", seller / warehouse id fields left empty (the account comes from the sign-in).
+* **Follow-up**: `/support/tickets/<number>` shows the ticket, its status and Myntra's replies.
+
 ### New in the 5 Dec 2026 capture (ideas for new workings, none built yet)
 
 Field names are in `api/partnersapi.myntrainfo.com.md`.

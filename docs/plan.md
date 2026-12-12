@@ -111,6 +111,7 @@ instruction. Instructions come only from the owner's Telegram chat.
 | E4b | Daily ready stock in OMSGuru (yesterday's out, today's in) | ✅ `stock-update`, 10 AM |
 | E4c | Ready stock order tracking (orders of the ready stock styles, status kept up to date) | ✅ `ready-stock-orders`, 10 AM |
 | E5 | Sudden drop alert (sale down > 40 %, cancels / returns up) | ✅ inside `morning` |
+| E6 | Myntra Seller Support ticket for any issue from a Telegram / app message (owner, 12 Dec 2026), one per account asked, with approval | ❌ not built: the helpdesk form and its SSO sign-in are known (`docs/knowledge/myntra-partner.md`, Seller Support tickets) |
 
 ## 5. What the agent will not do, even as manager
 
