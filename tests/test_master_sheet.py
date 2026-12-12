@@ -141,7 +141,7 @@ def test_the_owners_column_order_is_kept(tmp_path):
     out = tmp_path / "out.xlsx"
     P.write(out, {"rows": rows, "costs": [5], "remarks": ["REMARK value"], "statuses": ["ACTIVE"]}, [], order)
     head, got = CalamineWorkbook.from_path(str(out)).get_sheet_by_name("MASTER DATA").to_python()
-    assert head == order and dict(zip(head, got)) == {**dict(zip(mine, row)), "COST": 5, "STATUS": "ACTIVE"}
+    assert head == order and dict(zip(head, got)) == {**dict(zip(mine, row)), "COST": 5, "STATUS": "ACTIVE", "SIZE": ""}
     assert P.column_order(out) == (order, []) and P.master_rows(out) == rows
 
 
@@ -294,7 +294,8 @@ def _status_file(path, active, inactive=(), permanent=(), fabric=(("A-1", "D-1")
 def test_status_and_fabric_code_come_from_the_google_sheet(tmp_path):
     from ultron.workings.master_sheet import status_sheet as F
     path = _status_file(tmp_path / "s.xlsx", ["a-1 ", "B-1"], ["C-1", "B-1"], ["M-1"], [("A-1", "D-1"), ("B-1", "#N/A"), ("C-1", "D-3")])
-    fabric, status, twice, similar, skipped = F.parse(path)
+    fabric, status, twice, similar, skipped, size = F.parse(path)
+    assert size == {}
     assert skipped == 1 and similar[1] == [["N-1", "N-1-L", "M-1", "M-1-L", "L", "S,M,L"]]
     own = [("FABRIC CODE", [], [], []), ("MASTER SKU", ["OLD"], [["x"]], [((1, 0), (2, 0))]), ("LAUNCH", [], [], [])]
     made = F.master_sku_sheet(own, similar)
@@ -429,7 +430,7 @@ def test_cost_is_the_master_styles_final_cost_next_to_master_sku(tmp_path, monke
     from python_calamine import CalamineWorkbook
     head, first, second = CalamineWorkbook.from_path(str(out)).get_sheet_by_name("MASTER DATA").to_python()
     i = head.index("COST")
-    assert head[i - 1:i + 3] == ["DESIGN-NO", "COST", "STATUS", "LAUNCH DATE"] and head[-1] == "REMARK"
+    assert head[i - 1:i + 4] == ["DESIGN-NO", "COST", "STATUS", "SIZE", "LAUNCH DATE"] and head[-1] == "REMARK"
     assert first[head.index("MASTER SKU")] == "E-18-M" and first[i:i + 2] == [215.46, "ACTIVE"] and second[i] == ""
     assert [[r[j] for j in at] for r in P.master_rows(out)] == [[r[j] for j in at] for r in rows]
 
@@ -443,3 +444,29 @@ def test_cost_is_the_master_styles_final_cost_next_to_master_sku(tmp_path, monke
     monkeypatch.setattr(drive, "DriveFile", File)
     notes: list = []
     assert C.read(tmp_path, out, notes) == {"E-18": 215.46} and "bin" in notes[0] and "kept" in notes[0]
+
+
+def test_size_comes_from_the_sizes_tab_else_the_launch_sheet(tmp_path):
+    """SIZE (owner, 12 Dec 2026): the Google Sheet's SIZES tab (SKU / SIZE, then RELIST SKU WITH DIFF SIZE / SIZE, which wins),
+    else the workbook's LAUNCH DATE & SIZE COUNT sizes; MY SKU first, then MASTER STYLE CODE; blank when neither has it."""
+    from python_calamine import CalamineWorkbook
+    from ultron.workings.master_sheet import status_sheet as F
+    path = _status_file(tmp_path / "s.xlsx", ["A-1"])
+    sizes = [["SKU", "SIZE", "", "RELIST SKU WITH DIFF SIZE", "SIZE"],
+             ["coord-a-1 ", "XS, S,M,L,XL", "", "COORD-B-1", "S,M,L,XL"],
+             ["COORD-B-1", "XS,S,M,L,XL", "", "", ""], ["COORD-C-1", "#N/A", "", "", ""]]
+    with CalamineWorkbook.from_path(str(path)) as wb:
+        tabs = [(n, *(lambda r: (r[0], r[1:]))(wb.get_sheet_by_name(n).to_python())) for n in wb.sheet_names]
+    path = write_sheets(tmp_path / "s2.xlsx", [*tabs, ("SIZES", sizes[0], sizes[1:])])
+    size = F.parse(path).size
+    assert size == {"COORD-A-1": "XS,S,M,L,XL", "COORD-B-1": "S,M,L,XL"}
+
+    def row(my, master):
+        r = [None] * len(L.MASTER_COLUMNS)
+        r[L.MASTER_COLUMNS.index("MY SKU")], r[L.MASTER_COLUMNS.index("FINAL MY SKU")] = my, master
+        return r
+    launch = [("LAUNCH DATE & SIZE COUNT", ["SKU", "SIZES", "SIZE COUNT", "DATE"],
+               [["COORD-A-1", "S,M", 2, ""], ["TOP-9", "XS,S,M,L", 4, ""]], [])]
+    got, where = F.sizes_of([row("COORD-A-1", "X"), row("N-1", "COORD-B-1"), row("TOP-9", "TOP-9"), row("Z", None)], size, launch)
+    assert got == ["XS,S,M,L,XL", "S,M,L,XL", "XS,S,M,L", ""]
+    assert where == {"SIZES": 2, "LAUNCH DATE & SIZE COUNT": 1, "": 1}

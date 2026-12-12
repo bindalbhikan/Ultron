@@ -38,6 +38,7 @@ log = logging.getLogger("bindal.master_sheet")
 
 REMARK = "REMARK"
 STATUS = "STATUS"          # ACTIVE / INACTIVE / PERMANENT INACTIVE (status_sheet.py)
+SIZE = "SIZE"              # the style's sizes, XS,S,M,L,XL (status_sheet.py, owner 12 Dec 2026)
 UNMAPPED = "UNMAPPED"
 INACTIVE = "INACTIVE"
 UNMANAGED = "UNMANAGED"
@@ -51,8 +52,8 @@ SUPPORTING = {"MASTER SKU": ("Final Sku Sheet.xlsx", {"MASTER SKU": "FINAL SIZE 
                                                       "MASTER STYLE": "FINAL MY SKU"}),
               "FABRIC CODE": ("Fabric Code.xlsx", {}),
               "LAUNCH DATE & SIZE COUNT": ("Launch Dates.xlsx", {})}
-# COST and STATUS stand after DESIGN-NO (owner, 3 Dec 2026) in a sheet that has no order of its own yet
-AFTER_DESIGN = (cost_sheet.COST, STATUS)
+# COST and STATUS stand after DESIGN-NO (owner, 3 Dec 2026), SIZE after STATUS, in a sheet that has no order of its own yet
+AFTER_DESIGN = (cost_sheet.COST, STATUS, SIZE)
 OWN_SHEETS = ("MASTER SKU", "FABRIC CODE", "LAUNCH DATE & SIZE COUNT")
 MADE = (ms.SHEET, ms.OLD_SHEET, "PORTAL COMBINED", ms.REMOVED, ms.UNMAPPED, ms.NEED)
 
@@ -373,15 +374,17 @@ def remarks_of(rows: list[list], oms_rows, combined=(), disabled=frozenset(), un
 
 
 def write(path: Path, result: dict, sheets, order=None) -> None:
-    """MASTER DATA (the tool's columns under the owner's names, COST, STATUS, REMARK) in the owner's column order, the owner's
-    sheets."""
+    """MASTER DATA (the tool's columns under the owner's names, COST, STATUS, SIZE, REMARK) in the owner's column order, the
+    owner's sheets."""
     headers = list(order or default_columns())
-    made = [SHEET_NAME.get(c, c) for c in L.MASTER_COLUMNS] + [cost_sheet.COST, REMARK, STATUS]
+    made = [SHEET_NAME.get(c, c) for c in L.MASTER_COLUMNS] + [cost_sheet.COST, REMARK, STATUS, SIZE]
     if sorted(headers) != sorted(made):
         raise ValueError(f"MASTER DATA column order is not the run's columns: {headers}")
     at = [made.index(h) for h in headers]
-    data = ([full[i] for i in at] for full in ([*row, cost, remark or None, status or None] for row, cost, remark, status in
-            zip(result["rows"], result["costs"], result["remarks"], result["statuses"], strict=True)))
+    sizes = result.get("sizes") or [None] * len(result["rows"])
+    data = ([full[i] for i in at] for full in ([*row, cost, remark or None, status or None, size or None]
+                                               for row, cost, remark, status, size in
+            zip(result["rows"], result["costs"], result["remarks"], result["statuses"], sizes, strict=True)))
     out = [(ms.SHEET, headers, data)]          # no PORTAL COMBINED any more (owner, 3 Dec 2026)
     out += [(name, h, rows) for name, h, rows, _ in sheets]
     write_sheets(path, out, header_format=ACCENT2_HEADER, freeze=True, autofilter=True, date_format="mm-dd-yy",
@@ -436,13 +439,14 @@ def run(args) -> int:
     result = update(existing, inputs, supporting, disabled, unmanaged)
     result["statuses"] = status_sheet.statuses_of(result["rows"], google.status)
     result["costs"] = cost_sheet.costs_of(result["rows"], costs)
+    result["sizes"], size_from = status_sheet.sizes_of(result["rows"], google.size, sheets)
     counts = result["counts"]
     style = L.MASTER_COLUMNS.index("FINAL MY SKU")
     no_cost = {L.text(row[style]) for row, cost, status in zip(result["rows"], result["costs"], result["statuses"], strict=True)
                if cost is None and status == "ACTIVE"}
     counts.update(costed=sum(c is not None for c in result["costs"]), no_cost=sorted(no_cost - {""}))
     counts.update(status=Counter(result["statuses"]), fabric=len(google.fabric), own_codes=own_codes,
-                  similar=len(google.similar[1]))
+                  similar=len(google.similar[1]), size_from=size_from)
     # a short export would mark most of the sheet UNMAPPED: OMSGuru's listings against the sheet's rows
     if counts["oms"] < num("MASTER_SHEET_MIN_SHARE", 0.7) * max(len(existing), 1):
         raise RuntimeError(f"OMSGuru gave {counts['oms']:,} listings, the sheet has {len(existing):,}: too few to "
@@ -483,6 +487,9 @@ def message(c: dict, files: list[str], notes: list[str], now: datetime, fresh=()
                for p, (n, sku) in c["prefixes"].items()),
              "STATUS: " + ", ".join(f"{s} {c['status'][s]:,}" for s in status_sheet.STATUSES)
              + f", in no tab {c['status']['']:,}",
+             *([f"SIZE: from the Google Sheet's {status_sheet.SIZES} tab {c['size_from'][status_sheet.SIZES]:,}, from "
+                f"{status_sheet.LAUNCH} {c['size_from'][status_sheet.LAUNCH]:,}, blank {c['size_from']['']:,}"]
+              if "size_from" in c else []),
              f"MASTER SKU rows from the Google Sheet (SIMILER): {c['similar']:,}",
              f"Fabric codes from the Google Sheet: {c['fabric']:,}"
              + (f" (+{c['own_codes']} only in {ms.FILE}, kept)" if c["own_codes"] else ""),

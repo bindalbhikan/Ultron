@@ -32,7 +32,7 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
   marked in **REMARK** (UNMAPPED / UNMANAGED / INACTIVE, see REMARK below). Nothing else: no brand guessing, INFERRED BRAND, NEED DATA,
   UNMAPPED / REMOVED LISTINGS sheets any more.
 * Sheets: MASTER DATA (the tool's 21 columns, FINAL SKU / FINAL MY SKU under the owner's names MASTER SKU / MASTER
-  STYLE CODE, + COST, REMARK, STATUS) **in the owner's column order** (3 Dec 2026): a run reads the columns by name and
+  STYLE CODE, + COST, REMARK, STATUS, SIZE) **in the owner's column order** (3 Dec 2026): a run reads the columns by name and
   writes them back in the order the sheet has, so move them in MasterSheet.xlsx and it stays (`column_order`; a column the run does not
   know is named in Telegram and not kept). Then the owner's sheets cell for cell with
   their merged cells (`core/xlsx.write_sheets(merges=...)`; until 26 Nov 2026 the rewrite flattened FABRIC CODE's 71
@@ -98,6 +98,10 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
   * its ACTIVE / INACTIVE / PERMANENT INACTIVE tabs give **STATUS**: of the MY SKU, else of the MASTER
     STYLE CODE; blank when in none. A SKU in two tabs takes the first of these and is named in Telegram. REMARK is something
     else (the listing in OMSGuru / on the portal).
+  * its SIZES tab gives **SIZE** (owner, 12 Dec 2026), the style's sizes as `XS,S,M,L,XL`, after STATUS in a new sheet: each
+    SIZE column with the style column on its left (SKU / SIZE, then RELIST SKU WITH DIFF SIZE / SIZE, which wins), of the MY SKU,
+    else of the MASTER STYLE CODE. A style not there takes the workbook's LAUNCH DATE & SIZE COUNT sizes (the default); blank
+    when in neither. Telegram counts the rows from each. No SIZES tab (an older copy): LAUNCH DATE & SIZE COUNT only, and said so.
   * a copy is kept as `AGENT WORK/MASTER SHEET/ACTIVE INACTIVE SHEET.xlsx`: used, and said so, when Google or a tab cannot be
     read, or when the sheet holds under 70% of the codes, statuses or SIMILER rows it had and was changed within the hour (a tab cleared to paste
     a new list). A smaller list left for over an hour counts as meant.

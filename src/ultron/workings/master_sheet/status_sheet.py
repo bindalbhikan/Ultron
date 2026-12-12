@@ -1,6 +1,7 @@
 """The owner's Google Sheet ACTIVE INACTIVE SHEET (STATUS_SHEET_ID), read each run (owner, 3 Dec 2026): its FABRIC CODE tab
 is the workbook's FABRIC CODE sheet, its SIMILER tab the MASTER SKU sheet, and its ACTIVE / INACTIVE / PERMANENT INACTIVE
-tabs give MASTER DATA's last column, STATUS. Read only. A copy is kept in AGENT WORK/MASTER SHEET; when Google or a tab cannot be read that copy is used and
+tabs give MASTER DATA's last column, STATUS, and its SIZES tab the SIZE column (owner, 12 Dec 2026; a style not there takes the
+workbook's LAUNCH DATE & SIZE COUNT sizes). Read only. A copy is kept in AGENT WORK/MASTER SHEET; when Google or a tab cannot be read that copy is used and
 Telegram says so, and without a copy the run fails with nothing written."""
 from __future__ import annotations
 
@@ -25,6 +26,8 @@ SIMILAR_COLUMNS = ("NEW STYLE", "NEW SKU", "MASTER STYLE", "MASTER SKU")
 SHORT = 0.7
 FABRIC_COLUMNS = ["SKU", "FABRCI CODE"]          # the owner's heading, as the tool reads it
 STATUSES = ("ACTIVE", "INACTIVE", "PERMANENT INACTIVE")        # a SKU in two tabs: the first of these
+SIZES = "SIZES"                                   # pairs of columns: a style, then SIZE (XS,S,M,L,XL); a later pair wins
+LAUNCH = "LAUNCH DATE & SIZE COUNT"               # the workbook's sheet: SKU, SIZES, the default
 
 
 def _key(value) -> str:
@@ -37,6 +40,7 @@ class Sheet(NamedTuple):
     twice: list[str]                # SKUs in two status tabs
     similar: tuple[list, list]      # the SIMILER tab: headers, its complete rows
     skipped: int                    # its rows with a SKU missing or a formula error
+    size: dict[str, str]            # style -> sizes (SIZES tab; empty when the tab is missing)
 
     def sizes(self) -> tuple[int, int, int]:
         return len(self.fabric), len(self.status), len(self.similar[1])
@@ -57,11 +61,30 @@ def _similar(wb) -> tuple[tuple[list, list], int]:
     return (rows[0], good), len(filled) - len(good)
 
 
+def _size(value) -> str:
+    return ",".join(p for p in (s.strip() for s in _key(value).split(",")) if p)
+
+
+def size_pairs(head: list, rows: list) -> dict[str, str]:
+    """Style -> sizes from each SIZE column and the style column on its left (SKU, RELIST SKU WITH DIFF SIZE)."""
+    out: dict[str, str] = {}
+    for at in (i for i, h in enumerate(head) if i and _key(h) in ("SIZE", "SIZES") and _key(head[i - 1])):
+        for r in rows:
+            sku, size = _key(r[at - 1]), _size(r[at])
+            if sku and size and not sku.startswith("#") and not size.startswith("#"):
+                out[sku] = size
+    return out
+
+
 def parse(path: Path) -> Sheet:
     """Raises when a tab or a column it needs is missing, or the fabric codes, all statuses or the SIMILER rows are empty."""
     tabs = {}
     with CalamineWorkbook.from_path(str(path)) as wb:
         similar, skipped = _similar(wb)
+        size = {}
+        if SIZES in wb.sheet_names:
+            rows = wb.get_sheet_by_name(SIZES).to_python(skip_empty_area=False)
+            size = size_pairs(rows[0], rows[1:]) if rows else {}
         for name in (FABRIC, *STATUSES):
             if name not in wb.sheet_names:
                 raise ValueError(f"no {name} tab")
@@ -87,7 +110,7 @@ def parse(path: Path) -> Sheet:
                 status.setdefault(sku, name)
     if not fabric or not status or not similar[1]:
         raise ValueError("empty")
-    return Sheet(fabric, status, twice, similar, skipped)
+    return Sheet(fabric, status, twice, similar, skipped, size)
 
 
 def being_edited(new: tuple[int, ...], before: tuple[int, ...], modified: str, now: datetime) -> bool:
@@ -128,10 +151,12 @@ def read(work: Path, folder, notes: list[str], save: bool, known: tuple[int, int
     if data.twice:
         notes.append(f"⚠️ In two status tabs (ACTIVE first, then INACTIVE): {', '.join(data.twice[:10])}"
                      + (f" +{len(data.twice) - 10}" if len(data.twice) > 10 else ""))
+    if not data.size:
+        notes.append(f"⚠️ No {SIZES} tab read: SIZE from {LAUNCH} only")
     if data.skipped:
         notes.append(f"⚠️ SIMILER tab: {data.skipped} rows with a SKU missing, not used")
-    log.info("ACTIVE INACTIVE SHEET: %d fabric codes, %s, %d SIMILER rows", len(data.fabric),
-             dict(Counter(data.status.values())), len(data.similar[1]))
+    log.info("ACTIVE INACTIVE SHEET: %d fabric codes, %s, %d SIMILER rows, %d sizes", len(data.fabric),
+             dict(Counter(data.status.values())), len(data.similar[1]), len(data.size))
     return data
 
 
@@ -165,3 +190,24 @@ def statuses_of(rows: list[list], status: dict[str, str]) -> list[str]:
     """STATUS per MASTER DATA row: of its MY SKU, else of its MASTER STYLE CODE; blank when in no tab."""
     my, final_my = L.MASTER_COLUMNS.index("MY SKU"), L.MASTER_COLUMNS.index("FINAL MY SKU")
     return [status.get(_key(r[my])) or status.get(_key(r[final_my]), "") for r in rows]
+
+
+def sizes_of(rows: list[list], size: dict[str, str], sheets) -> tuple[list[str], Counter]:
+    """SIZE per MASTER DATA row: the SIZES tab's for its MY SKU, else its MASTER STYLE CODE; else the workbook's LAUNCH DATE &
+    SIZE COUNT sizes the same way; blank when neither has it. Also how many came from where."""
+    default: dict[str, str] = {}
+    for name, headers, sheet_rows, _ in sheets:
+        if name == LAUNCH:
+            default = size_pairs([*headers], sheet_rows)
+    my, final_my = L.MASTER_COLUMNS.index("MY SKU"), L.MASTER_COLUMNS.index("FINAL MY SKU")
+    out, where = [], Counter()
+    for r in rows:
+        keys = (_key(r[my]), _key(r[final_my]))
+        got = next((size[k] for k in keys if k in size), "")
+        source = SIZES if got else ""
+        if not got:
+            got = next((default[k] for k in keys if k in default), "")
+            source = LAUNCH if got else ""
+        out.append(got)
+        where[source] += 1
+    return out, where
