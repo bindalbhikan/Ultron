@@ -470,3 +470,17 @@ def test_size_comes_from_the_sizes_tab_else_the_launch_sheet(tmp_path):
     got, where = F.sizes_of([row("COORD-A-1", "X"), row("N-1", "COORD-B-1"), row("TOP-9", "TOP-9"), row("Z", None)], size, launch)
     assert got == ["XS,S,M,L,XL", "S,M,L,XL", "XS,S,M,L", ""]
     assert where == {"SIZES": 2, "LAUNCH DATE & SIZE COUNT": 1, "": 1}
+
+
+def test_every_row_of_a_style_gets_its_design_no():
+    """A DESIGN-NO on one size and not the others is wrong (owner, 12 Dec 2026): the style's one code fills its blanks."""
+    style, design = L.MASTER_COLUMNS.index("FINAL MY SKU"), L.MASTER_COLUMNS.index("DESIGN-NO")
+
+    def row(s, d):
+        r = [None] * len(L.MASTER_COLUMNS)
+        r[style], r[design] = s, d
+        return r
+    rows = [row("XY-1-K35", "D-214"), row("xy-1-k35", None), row("A-1", "D-1"), row("A-1", "D-2"), row("A-1", ""),
+            row("B-1", None), row(None, None)]
+    assert P.same_design(rows) == (1, ["A-1"])
+    assert [r[design] for r in rows] == ["D-214", "D-214", "D-1", "D-2", "", None, None]

@@ -25,7 +25,7 @@ central SKU master); the old copies in BUSINESS REPORTING and RETURN ANALYSIS/Su
 * What the tool does, unchanged: new OMSGuru listings appended with MY SKU / SIZE SKU from the seller SKU (colour
   never in a SKU, it goes to COLOR), listings only on a portal file added, `Product SkuCode (Reference Only)` a copy
   of OMSGuru's, MY SKU / SIZE SKU re-synced, blank portal ids / COLOR / dates filled, MASTER SKU / MASTER STYLE CODE
-  from MASTER SKU, DESIGN-NO from FABRIC CODE, a blank LAUNCH DATE from LAUNCH DATE; no row is ever deleted.
+  from MASTER SKU, DESIGN-NO from FABRIC CODE (then every size and listing of a MASTER STYLE CODE carries the style's one code, owner 12 Dec 2026: a blank takes it, a style with two codes is left and named in Telegram, `same_design`), a blank LAUNCH DATE from LAUNCH DATE; no row is ever deleted.
 * **The one rule on top** (owner): a listing in OMSGuru's export stays in MASTER DATA, also one the tool used to park
   in `output/new_unmapped_listings.xlsx` for having no sized SKU (944 on 26 Nov 2026); a listing OMSGuru does not
   carry (found as the tool finds it: Channel Name + Channel Listing Id, else + Channel Listing SKU Code) is kept and

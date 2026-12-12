@@ -292,6 +292,24 @@ def new_prefixes(rows: list[list]) -> dict[str, tuple[int, str]]:
     return out
 
 
+def same_design(rows: list[list]) -> tuple[int, list[str]]:
+    """Every size and listing of a MASTER STYLE CODE carries the style's DESIGN-NO (owner, 12 Dec 2026: a code on one size and
+    not the others is wrong). A blank takes the one code its style's rows have; a style with two codes is left as it is and
+    named. (rows filled, styles with two codes)"""
+    style, design = L.MASTER_COLUMNS.index("FINAL MY SKU"), L.MASTER_COLUMNS.index("DESIGN-NO")
+    codes: dict[str, set[str]] = defaultdict(set)
+    for r in rows:
+        if L.text(r[style]) and L.text(r[design]):
+            codes[L.text(r[style]).upper()].add(L.text(r[design]))
+    filled = 0
+    for r in rows:
+        found = codes.get(L.text(r[style]).upper(), set())
+        if not L.text(r[design]) and len(found) == 1:
+            r[design] = next(iter(found))
+            filled += 1
+    return filled, sorted(k for k, v in codes.items() if len(v) > 1)
+
+
 def update(existing: list[list], inputs: Path, supporting: Path, disabled=frozenset(), unmanaged=()) -> dict:
     """The tool's run (update_master.main), step for step, plus the owner's rules: parked rows (in OMSGuru, no sized
     SKU) join MASTER DATA, no new row of a disabled channel, REMARK (remarks_of). {rows, remarks, combined, counts}."""
@@ -312,6 +330,8 @@ def update(existing: list[list], inputs: Path, supporting: Path, disabled=frozen
     log.info("MY SKU / SIZE SKU set to the style's own: %d rows", same_style(rows, finals))
     L.apply_final_skus(rows, finals)
     L.apply_supporting_sheets(rows, supporting / "Fabric Code.xlsx", supporting / "Launch Dates.xlsx")
+    design_filled, two_designs = same_design(rows)
+    log.info("DESIGN-NO given to the style's other rows: %d; styles with two codes: %s", design_filled, two_designs)
     L.fill_derived_columns(rows, inputs, colors)
     ajio_brands = portal_files.set_ajio_brands(rows, portal_files.ajio_brands(inputs))
     combined, _ = L.combined_portal_rows(inputs, colors)
@@ -322,6 +342,7 @@ def update(existing: list[list], inputs: Path, supporting: Path, disabled=frozen
     counts = {"listings": len(rows), "existing": len(existing), "new": len(new_rows), "parked": len(parked),
               "unmapped": remarks.count(UNMAPPED), "unmanaged": remarks.count(UNMANAGED), "inactive": remarks.count(INACTIVE), "skipped": skipped, "ajio_brands": ajio_brands,
               "prefixes": new_prefixes(rows), "from_oms": from_oms,
+              "design_filled": design_filled, "two_designs": two_designs,
               "oms": len(oms_rows), "combined": len(combined)}
     return {"rows": rows, "remarks": remarks, "combined": combined, "counts": counts}
 
@@ -491,6 +512,9 @@ def message(c: dict, files: list[str], notes: list[str], now: datetime, fresh=()
                 f"{status_sheet.LAUNCH} {c['size_from'][status_sheet.LAUNCH]:,}, blank {c['size_from']['']:,}"]
               if "size_from" in c else []),
              f"MASTER SKU rows from the Google Sheet (SIMILER): {c['similar']:,}",
+             *([f"DESIGN-NO given to the other sizes of its style: {c['design_filled']:,}"] if c.get("design_filled") else []),
+             *([f"⚠️ Styles with two DESIGN-NOs (left as they are): {', '.join(c['two_designs'][:10])}"
+                + (" ..." if len(c["two_designs"]) > 10 else "")] if c.get("two_designs") else []),
              f"Fabric codes from the Google Sheet: {c['fabric']:,}"
              + (f" (+{c['own_codes']} only in {ms.FILE}, kept)" if c["own_codes"] else ""),
              f"COST filled: {c['costed']:,} listings"
