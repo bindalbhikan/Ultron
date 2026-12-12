@@ -11,7 +11,7 @@ Every invoice, credit note and debit note Myntra issued each seller account in t
   (`getDownloadableLinkForInvoice`), on each account's saved portal login (`portals/myntra.py` `ACCOUNTS`).
 * A document counts in the month of its `invoiceDate`.
 * **PDFs**: one merged PDF per account and month, `MYNTRA EXPENSE <ACCOUNT> <MON-YY>.pdf` (pypdfium2), in Drive
-  `AGENT WORK/MYNTRA/MYNTRA EXPENSE/<year>/`, ordered invoices, return pickup invoices, debit notes, credit notes,
+  `AGENT WORK/MYNTRA/MYNTRA EXPENSE` beside the workbook (no year folder, owner 11 Dec 2026), ordered invoices, return pickup invoices, debit notes, credit notes,
   then by date. An account with no document that month gets no PDF.
 * **Workbook** `MYNTRA EXPENSE <year>.xlsx` in `AGENT WORK/MYNTRA/MYNTRA EXPENSE` (read and written anew each run; the
   months / accounts read replace their old rows, the rest are kept):
@@ -19,9 +19,11 @@ Every invoice, credit note and debit note Myntra issued each seller account in t
     `MARKETING_DOMESTIC`, `LENDING_INCOME`, `FM_REIMBURSEMENT` ...), `TOTAL EXPENSE`, `TAXABLE`, `GST`,
     `DOCUMENTS`; an `ALL` row per month and a `YEAR` row.
   * `DOCUMENTS`: one row per document: account, month, date, number, document, service, sub type, original invoice,
-    taxable, GST, total, portal amount, signed expense / taxable / GST, the PDF it is in.
+    taxable, GST, total, portal amount, signed expense / taxable / GST, the PDF it is in. `DOCUMENT` is only
+    `INVOICE`, `DEBIT NOTE` or `CREDIT NOTE` (owner, 12 Dec 2026): a return pickup invoice is an `INVOICE` (its
+    `SERVICE` is `RVP_LOGISTICS`); older rows that said `RETURN PICKUP INVOICE` are rewritten so on the next run.
 * **Signs**: invoices, return pickup invoices and commercial debit notes add to the expense, credit notes take away.
-  A new document type is shown but not counted, and named.
+  A new document type is left out of the sheet and the PDF, and named.
 * **Amounts** come from each PDF's Total line (taxable + GST = total checked). The portal's `totalAmount` is kept as
   `PORTAL AMOUNT`; a difference is named (the FM reimbursement credit notes' portal amount is the value before GST).
   A PDF not read: the portal's amount, taxable / GST empty, named; a month's TAXABLE / GST sum is then left empty.

@@ -39,13 +39,14 @@ def test_credit_note_takes_away_and_pdf_total_beats_portal():
     checks = []
     inv = doc_row("MAIN", "2026-11", _inv("IN1", "marketPlaceSellerInvoice", 118.0), "a.pdf", (100.0, 18.0, 118.0), checks)
     cn = doc_row("MAIN", "2026-11", _inv("CN1", "marketPlaceSellerCreditNote", 50.0), "a.pdf", (50.0, 9.0, 59.0), checks)
-    new = doc_row("MAIN", "2026-11", _inv("X1", "somethingNew", 10.0), "a.pdf", None, checks)
+    rvp = doc_row("MAIN", "2026-11", _inv("RV1", "rvpSellerInvoice", 10.0), "a.pdf", None, checks)
     assert cn["EXPENSE"] == -59.0 and cn["EXPENSE GST"] == -9.0 and cn["PORTAL AMOUNT"] == 50.0
-    assert new["EXPENSE"] is None and new["TOTAL"] == 10.0
+    assert rvp["DOCUMENT"] == "INVOICE" and rvp["EXPENSE"] == 10.0
+    assert {inv["DOCUMENT"], cn["DOCUMENT"]} == {"INVOICE", "CREDIT NOTE"}
     assert any("CN1" in c and "PDF used" in c for c in checks)
-    head, rows = summary_rows([inv, cn, new])
+    head, rows = summary_rows([inv, cn, rvp])
     assert head == ["MONTH", "ACCOUNT", "LOGISTICS", "TOTAL EXPENSE", "TAXABLE", "GST", "DOCUMENTS"]
-    assert rows[0] == ["2026-11", "MAIN", 59.0, 59.0, 50.0, 9.0, 3]
+    assert rows[0] == ["2026-11", "MAIN", 69.0, 69.0, None, None, 3]
     assert rows[-1][:2] == ["YEAR", "ALL"]
 
 

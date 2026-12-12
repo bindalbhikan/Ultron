@@ -1,6 +1,6 @@
 """Myntra monthly expense (owner, 11 Dec 2026): on the 7th, every invoice, credit note and debit note Myntra issued
-to each seller account in the month before, as one merged PDF per account in AGENT WORK/MYNTRA/MYNTRA EXPENSE/<year>,
-and the year's summary workbook MYNTRA EXPENSE <year>.xlsx in AGENT WORK/MYNTRA/MYNTRA EXPENSE.
+to each seller account in the month before, as one merged PDF per account in AGENT WORK/MYNTRA/MYNTRA EXPENSE,
+beside the year's summary workbook MYNTRA EXPENSE <year>.xlsx.
 
 Source: the partner portal's Reports > Invoicer (`/report/invoicing/getInvoice/`, no sub type filter, so the return
 pickup invoices are in too) and each document's PDF (`getDownloadableLinkForInvoice`), on each account's saved portal
@@ -28,8 +28,10 @@ log = logging.getLogger("bindal.myntra_expense")
 
 FOLDER = ("MYNTRA", "MYNTRA EXPENSE")   # a portal's working in its folder (owner, 11 Dec 2026)
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-# documentType -> (name in the sheet, sign in the expense); a type not here is shown but not counted, and named
-DOCUMENTS = {"marketPlaceSellerInvoice": ("INVOICE", 1), "rvpSellerInvoice": ("RETURN PICKUP INVOICE", 1),
+# documentType -> (DOCUMENT in the sheet, sign in the expense). DOCUMENT is only INVOICE / DEBIT NOTE / CREDIT NOTE
+# (owner, 12 Dec 2026): a return pickup invoice is an INVOICE (its SERVICE says RVP); a type not here is left out of
+# the sheet and the PDF, and named
+DOCUMENTS = {"marketPlaceSellerInvoice": ("INVOICE", 1), "rvpSellerInvoice": ("INVOICE", 1),
              "marketPlaceSellerCommercialDN": ("DEBIT NOTE", 1), "marketPlaceSellerCreditNote": ("CREDIT NOTE", -1)}
 ORDER = list(DOCUMENTS)
 DOC_COLS = ["ACCOUNT", "MONTH", "INVOICE DATE", "INVOICE NO", "DOCUMENT", "SERVICE", "SUB TYPE", "ORIGINAL INVOICE",
@@ -92,7 +94,7 @@ def doc_row(account: str, month: str, inv: dict, pdf_name: str, amounts: tuple[f
     """One document. Its amounts are the PDF's own (the legal document); the portal's totalAmount is kept beside
     them and a difference is named (11 Dec 2026: the FM reimbursement credit notes' portal amount is their value
     before GST). A PDF not read: the portal's amount, taxable / GST empty, named."""
-    name, sign = DOCUMENTS.get(inv["documentType"], (inv["documentType"], 0))
+    name, sign = DOCUMENTS[inv["documentType"]]
     portal = round(float(inv["totalAmount"]), 2)
     taxable, gst, total = amounts if amounts else (None, None, portal)
     if amounts and abs(total - portal) > 0.05:
@@ -127,7 +129,8 @@ def read_account(account: str, month: str, out_dir: Path, checks: list[str]) -> 
         for inv in docs:
             no = inv["invoiceNumber"]
             if inv["documentType"] not in DOCUMENTS:
-                checks.append(f"{account} {no}: new document type {inv['documentType']} - shown, not counted")
+                checks.append(f"{account} {no}: new document type {inv['documentType']} - left out")
+                continue
             amounts = None
             if inv.get("isInvoicePdfAvailable") is False:
                 checks.append(f"{account} {no}: the portal has no PDF of it")
@@ -200,6 +203,8 @@ def read_year(path: Path | None) -> list[dict]:
             date.fromisoformat(str(r["INVOICE DATE"])[:10])
         for c in ("ACCOUNT", "MONTH", "INVOICE NO", "DOCUMENT", "SERVICE", "SUB TYPE", "ORIGINAL INVOICE", "PDF"):
             r[c] = "" if r[c] is None else str(r[c])
+        if r["DOCUMENT"] == "RETURN PICKUP INVOICE":   # rows written before 12 Dec 2026
+            r["DOCUMENT"] = "INVOICE"
         out.append(r)
     return out
 
@@ -283,9 +288,8 @@ def run(args) -> int:
         write_year(path, keep + [d for d in new if d["MONTH"][:4] == year])
         books.append(path)
         if folder:
-            sub = folder.subfolder(year, create=True)
-            for pdf in pdfs[year]:
-                sub.put(pdf, "application/pdf")
+            for pdf in pdfs[year]:   # beside the workbook, no year folder (owner, 11 Dec 2026)
+                folder.put(pdf, "application/pdf")
             folder.put(path, XLSX)
     text = message(months, new, failed, checks, ", ".join(b.name for b in books))
     if args.no_telegram:
